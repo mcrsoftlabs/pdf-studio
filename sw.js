@@ -1,0 +1,175 @@
+/* PDF Studio. Change VERSION on every deployment and refresh offline-assets.js for file changes. */
+importScripts('./offline-assets.js');
+const VERSION = 'v1';
+const ROOT = new URL(self.registration.scope);
+const PREFIX = 'pdfstudio-' + encodeURIComponent(ROOT.pathname) + '-cache-';
+const CACHE = PREFIX + VERSION;
+const CORE = [
+  'index.html',
+  'css/app.css',
+  'manifest.webmanifest',
+  'js/theme.js',
+  'js/app.js',
+  'js/icons.js',
+  'js/core.js',
+  'js/fields.js',
+  'js/catalog.js',
+  'js/stage.js',
+  'js/ui.js',
+  'js/studio.js',
+  'js/workflows.js',
+  'offline-assets.js',
+];
+const OPTIONAL = [
+  'icons/icon-192.png',
+  'icons/icon-512.png',
+  'icons/icon-maskable-512.png',
+  'icons/favicon.svg',
+  'icons/apple-touch-icon.png',
+  'icons/toolkit.svg',
+  'fonts/inter.woff2',
+  'fonts/caslon.woff2',
+  'lib/pdf-lib.min.js',
+  'lib/pdfjs/pdf.min.js',
+  'lib/pdfjs/pdf.worker.min.js',
+];
+const known = new Set([...CORE, ...OPTIONAL, ...self.PDFSTUDIO_ASSETS]);
+const absolute = (path) => new URL(path, ROOT).href;
+const cacheable = (r) =>
+  r && r.status === 200 && r.type === 'basic' && !r.redirected && !r.headers.has('Content-Range');
+async function storeAsset(cache, path) {
+  const key = absolute(path);
+  const r = await fetch(key, { cache: 'reload', redirect: 'error', credentials: 'same-origin' });
+  if (!cacheable(r)) throw new Error('Unavailable static file ' + path);
+  await cache.put(key, r);
+}
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    (async () => {
+      const existing = await caches.has(CACHE);
+      const cache = await caches.open(CACHE);
+      try {
+        await Promise.all(CORE.map((path) => storeAsset(cache, path)));
+      } catch (error) {
+        if (!existing) await caches.delete(CACHE);
+        throw error;
+      }
+      await Promise.allSettled(OPTIONAL.map((path) => storeAsset(cache, path)));
+      await self.skipWaiting();
+    })()
+  );
+});
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      const names = await caches.keys();
+      await Promise.all(
+        names.filter((n) => n.startsWith(PREFIX) && n !== CACHE).map((n) => caches.delete(n))
+      );
+      await self.clients.claim();
+    })()
+  );
+});
+const match = async (cache, key) =>
+  (await cache.match(key)) || (await cache.match(key, { ignoreSearch: true }));
+async function network(req, timeout) {
+  if (!timeout) return fetch(req);
+  const controller = new AbortController();
+  let timer;
+  try {
+    return await Promise.race([
+      fetch(req, { signal: controller.signal }),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(Error('Timeout'));
+        }, timeout);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+const unavailable = (nav) =>
+  new Response(
+    nav
+      ? '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PDF Studio offline</title><h1>PDF Studio is offline</h1><p>Reconnect and reopen the app once to save the required files.</p></html>'
+      : 'This resource is not available offline.',
+    {
+      status: 503,
+      statusText: 'Offline',
+      headers: {
+        'Content-Type': (nav ? 'text/html' : 'text/plain') + '; charset=utf-8',
+        'Cache-Control': 'no-store',
+      },
+    }
+  );
+async function route(req, path, nav) {
+  const cache = await caches.open(CACHE);
+  const key = path === '' ? absolute('index.html') : req;
+  const asset = /^(lib|fonts|icons)\//.test(path);
+  if (asset) {
+    const hit = await match(cache, key);
+    if (hit) return hit;
+  }
+  try {
+    const response = await network(req, asset ? 0 : 5000);
+    if (response.status >= 500) {
+      const fallback = await match(cache, key);
+      if (fallback) return fallback;
+    }
+    if (cacheable(response) && (known.has(path) || path === '') && !req.headers.has('Authorization')) {
+      // Keep query variants out of persistent keys. Only our static inventory may be stored.
+      try {
+        await cache.put(absolute(path || 'index.html'), response.clone());
+      } catch {
+        /* A full cache should not interrupt a live response. */
+      }
+    }
+    return response;
+  } catch {
+    return (
+      (await match(cache, key)) ||
+      (nav && (await match(cache, absolute('index.html')))) ||
+      unavailable(nav)
+    );
+  }
+}
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET' || req.headers.has('Range')) return;
+  const u = new URL(req.url);
+  if (u.origin !== ROOT.origin || !u.pathname.startsWith(ROOT.pathname)) return;
+  const path = u.pathname.slice(ROOT.pathname.length),
+    nav = req.mode === 'navigate';
+  if (!nav && !known.has(path) && !/^(js|css|lib|icons|fonts)\//.test(path)) return;
+  event.respondWith(route(req, path, nav).catch(() => unavailable(nav)));
+});
+// Explicit full offline preparation. Fetch in small batches to limit mobile peak RAM.
+self.addEventListener('message', (event) => {
+  if (event.data?.type !== 'prepare' || !event.ports[0] || !event.source?.url?.startsWith(ROOT.href))
+    return;
+  const port = event.ports[0];
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(CACHE),
+        files = [...known],
+        missing = [];
+      let count = 0;
+      for (let i = 0; i < files.length; i += 4) {
+        await Promise.all(
+          files.slice(i, i + 4).map(async (path) => {
+            try {
+              if (!(await match(cache, absolute(path)))) await storeAsset(cache, path);
+            } catch {
+              missing.push(path);
+            } finally {
+              port.postMessage({ count: ++count, total: files.length });
+            }
+          })
+        );
+      }
+      port.postMessage({ done: true, missing });
+    })().catch(() => port.postMessage({ done: true, missing: ['Cache unavailable'] }))
+  );
+});

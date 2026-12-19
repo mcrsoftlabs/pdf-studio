@@ -1,0 +1,103 @@
+// Only small cards load at startup. Tool behavior and settings live in js/tools/.
+const groups = {
+  Organize: [
+    ['merge', 'Merge PDF', 'Combine multiple PDFs into one file.', 'merge', 'blue'],
+    ['split', 'Split PDF', 'Separate pages into individual files.', 'scissors', 'orange'],
+    ['rotate', 'Rotate PDF', 'Turn pages in any direction.', 'rotate-cw', 'teal'],
+    ['organize', 'Organize PDF', 'Reorder, duplicate, or remove pages.', 'layout-grid', 'purple'],
+  ],
+  Optimize: [
+    ['compress', 'Compress PDF', 'Reduce the size of your PDF.', 'minimize-2', 'red'],
+    ['pdf-a', 'PDF to PDF/A', 'Prepare a copy for long-term storage.', 'file-check-2', 'indigo'],
+    ['repair', 'Repair PDF', 'Recover a damaged PDF file.', 'wrench', 'orange'],
+    ['page-numbers', 'Page numbers', 'Add numbering to your pages.', 'hash', 'blue'],
+  ],
+  'Convert to PDF': [
+    ['word-to-pdf', 'Word to PDF', 'Convert a DOCX document to PDF.', 'file-text', 'blue'],
+    [
+      'powerpoint-to-pdf',
+      'PowerPoint to PDF',
+      'Turn a PPTX presentation into pages.',
+      'presentation',
+      'orange',
+    ],
+    ['excel-to-pdf', 'Excel to PDF', 'Convert worksheets into PDF tables.', 'sheet', 'green'],
+    ['jpg-to-pdf', 'JPG to PDF', 'Combine JPG, PNG, or WebP images.', 'image', 'purple'],
+    ['html-to-pdf', 'HTML to PDF', 'Capture the content of an HTML file.', 'code-xml', 'orange'],
+    ['scan', 'Scan to PDF', 'Use your camera or clean up photos.', 'scan-line', 'teal'],
+  ],
+  'Convert from PDF': [
+    ['pdf-to-word', 'PDF to Word', 'Export editable text to DOCX.', 'file-output', 'blue'],
+    [
+      'pdf-to-powerpoint',
+      'PDF to PowerPoint',
+      'Create a slide for each PDF page.',
+      'presentation',
+      'orange',
+    ],
+    ['pdf-to-excel', 'PDF to Excel', 'Extract rows of data to XLSX.', 'table-2', 'green'],
+    ['pdf-to-jpg', 'PDF to JPG', 'Save pages as high-quality images.', 'file-image', 'purple'],
+    [
+      'pdf-to-markdown',
+      'PDF to Markdown',
+      'Turn text and headings into Markdown.',
+      'file-type',
+      'indigo',
+    ],
+  ],
+  Edit: [
+    ['edit', 'Edit PDF', 'Add text, drawings, and highlights.', 'square-pen', 'purple'],
+    ['sign', 'Sign PDF', 'Draw a signature or add a date stamp.', 'signature', 'blue'],
+    ['watermark', 'Watermark', 'Stamp pages with custom text.', 'stamp', 'teal'],
+    ['crop', 'Crop PDF', 'Trim the visible page area.', 'crop', 'orange'],
+    ['forms', 'PDF Forms', 'Fill, create, or flatten form fields.', 'list-checks', 'indigo'],
+  ],
+  Security: [
+    ['unlock', 'Unlock PDF', 'Remove encryption with a password.', 'lock-keyhole-open', 'orange'],
+    ['protect', 'Protect PDF', 'Encrypt a PDF with AES-256.', 'lock-keyhole', 'teal'],
+    ['redact', 'Redact PDF', 'Permanently remove selected content.', 'rectangle-horizontal', 'red'],
+  ],
+  Intelligence: [
+    ['ocr', 'OCR PDF', 'Recognize text in scanned pages.', 'scan-text', 'blue'],
+    ['compare', 'Compare PDF', 'Find visual and text differences.', 'columns-2', 'teal'],
+    ['summarize', 'AI Summarizer', 'Read the key points of a document.', 'sparkles', 'purple'],
+    ['translate', 'Translate PDF', 'Translate extracted text on device.', 'languages', 'indigo'],
+  ],
+};
+export const categories = Object.keys(groups);
+const types = {
+  'word-to-pdf': '.docx',
+  'powerpoint-to-pdf': '.pptx',
+  'excel-to-pdf': '.xlsx,.xls,.csv',
+  'html-to-pdf': '.html,.htm',
+  'jpg-to-pdf': '.jpg,.jpeg,.png,.webp',
+  scan: '.jpg,.jpeg,.png,.webp',
+};
+export const tools = Object.entries(groups).flatMap(([category, list]) =>
+  list.map(([id, name, description, symbol, tone]) => ({
+    id,
+    name,
+    description,
+    symbol,
+    tone,
+    category,
+    accept: types[id] || '.pdf',
+    multi: ['merge', 'compare', 'jpg-to-pdf', 'scan'].includes(id),
+  }))
+);
+export const byId = (id) => tools.find((tool) => tool.id === id);
+export const workflowIds = [
+  'rotate',
+  'organize',
+  'repair',
+  'compress',
+  'watermark',
+  'page-numbers',
+  'ocr',
+  'pdf-a',
+  'protect',
+];
+export function loadTool(id) {
+  if (!byId(id)) throw new Error('Unknown tool.');
+  return import('./tools/' + id + '.js');
+}

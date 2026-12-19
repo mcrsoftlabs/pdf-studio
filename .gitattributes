@@ -1,0 +1,15 @@
+* text=auto
+*.js text eol=lf
+*.html text eol=lf
+*.css text eol=lf
+*.webmanifest text eol=lf
+*.woff2 binary
+*.ttf binary
+*.pfb binary
+*.bcmap binary
+*.gz binary
+*.wasm binary
+*.png binary
+*.bin binary
+*.spm binary
+*.icc binary

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' blob: data:; img-src 'self' blob: data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; manifest-src 'self'; worker-src 'self' blob:; frame-src 'self' blob: about:; base-uri 'none'; form-action 'none'; object-src 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="theme-color" content="#6346e8" />
+    <meta
+      name="description"
+      content="Work with PDFs locally in your browser. No sign-in or document uploads."
+    />
+    <title>PDF Studio</title>
+    <link rel="icon" href="./icons/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="stylesheet" href="./css/app.css" />
+    <script src="./js/theme.js"></script>
+    <script type="module" src="./js/app.js"></script>
+  </head>
+  <body>
+    <a href="#main" class="skip">Skip to content</a>
+    <header>
+      <div class="wrap head">
+        <a href="#tools" class="brand"
+          ><img alt="" src="./icons/favicon.svg" width="36" height="36" />PDF Studio</a
+        >
+        <nav aria-label="Main">
+          <a href="#tools">All tools</a><a href="#studio">Studio</a><a href="#workflows">Workflows</a
+          ><a href="#ai">AI settings</a><a href="#about">About</a>
+        </nav>
+        <div class="head-actions">
+          <span class="privacy" id="privacy">Local only</span>
+          <button
+            id="appearance"
+            class="square"
+            title="Appearance"
+            aria-label="Appearance"
+            aria-haspopup="dialog"
+          ></button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap" tabindex="-1" id="main">
+      <noscript>Enable JavaScript to use PDF Studio.</noscript>
+    </main>
+    <footer class="wrap"><span id="offline"></span><a href="#about">About PDF Studio</a></footer>
+    <dialog id="settings" aria-label="Appearance"></dialog>
+    <div id="toast" role="status" hidden></div>
+    <div id="drop" hidden>Drop files to open</div>
+    <template id="home">
+      <section class="hero">
+        <div class="hero-content">
+          <h1>Your PDF toolkit<span>.</span></h1>
+          <p>Edit, convert, and sign PDFs right in your browser.</p>
+          <div class="row">
+            <button class="primary" id="open">Open PDF</button><span>or drop a file here</span>
+          </div>
+        </div>
+        <img src="./icons/toolkit.svg" alt="" />
+      </section>
+      <section class="catalog" aria-labelledby="catalog-title">
+        <div class="catalog-head">
+          <h2 id="catalog-title">All tools <span id="count"></span></h2>
+          <label class="search"
+            ><span id="magnifier"></span
+            ><input
+              type="search"
+              placeholder="Search tools..."
+              aria-label="Search tools"
+              autocomplete="off"
+            /><kbd>/</kbd></label
+          >
+          <div class="segmented" id="views"></div>
+        </div>
+        <div class="filters" aria-label="Filter tools" id="filters"></div>
+        <div id="cards"></div>
+      </section>
+    </template>
+  </body>
+</html>
