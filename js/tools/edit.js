@@ -12,9 +12,9 @@ import {
   cleanImage,
   snap,
   paintGuides,
-} from '../editor/advanced.js?editor=7.2';
-import { fontControls, prepareFont, warmFonts } from '../editor/fonts.js';
-import { markup } from '../editor/toolbar.js?editor=7.2';
+} from '../editor/advanced.js?editor=8.0';
+import { fontControls, prepareFont, warmFonts, restoreFonts } from '../editor/fonts.js';
+import { markup } from '../editor/toolbar.js?editor=8.0';
 
 import {
   bounds,
@@ -28,7 +28,7 @@ import {
   intersects,
   isLine,
   exportPdf,
-} from '../editor/objects.js?editor=7.2';
+} from '../editor/objects.js?editor=8.0';
 
 // A previously installed PWA can return an older toolbar while the new
 // controller is taking over. Check before binding events or starting PDFium.
@@ -40,6 +40,7 @@ async function mountToolbar(root, file, signal) {
       '#ed-remove-bg',
       '#ed-threshold',
       '#ed-local-font',
+      '#ed-align',
       '#ed-font-status',
       '#ed-image canvas',
       '#ed-guides',
@@ -51,7 +52,7 @@ async function mountToolbar(root, file, signal) {
   root.innerHTML = markup(file);
   if (ready()) return;
   try {
-    const fresh = await import('../editor/toolbar.js?editor=7.2&retry=1');
+    const fresh = await import('../editor/toolbar.js?editor=8.0&retry=1');
     signal.throwIfAborted();
     root.innerHTML = fresh.markup(file);
     if (ready()) return;
@@ -470,8 +471,35 @@ export async function mount({ root, file, signal, add, reload, go }) {
   el('#ed-size').onchange = (e) => changeStyle('size', clamp(+e.target.value || 14, 4, 240));
   el('#ed-fill').onchange = (e) => changeStyle('transparent', e.target.checked);
 
+  await restoreFonts();
+  if (signal.aborted) return;
   const showFont = fontControls(el, signal);
-  function textDialog(point) {
+  const expand = el('#ed-expand');
+  function fullDialog() {
+    dialog.classList.remove('ed-inline');
+    expand.hidden = true;
+    for (const k of ['left', 'top', 'width']) dialog.style.removeProperty(k);
+    for (const k of [
+      'font-size',
+      'line-height',
+      'height',
+      'color',
+      'text-align',
+      'text-decoration',
+    ])
+      content.style.removeProperty(k);
+  }
+  expand.onclick = () => {
+    fullDialog();
+    content.focus();
+  };
+  content.addEventListener('keydown', (e) => {
+    if (!e.isComposing && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      if (!el('.ed-popup [type=submit]').disabled) el('form').requestSubmit();
+    }
+  });
+  function textDialog(point, inline = false) {
     if (drag || busy || !geo) return;
     const original = selectedWords.length > 0,
       obj = picked();
@@ -491,6 +519,20 @@ export async function mount({ root, file, signal, add, reload, go }) {
     el('#ed-fontsize').value = source.size;
     el('#ed-bold').checked = source.bold;
     el('#ed-italic').checked = !!source.italic;
+    el('#ed-align').value = source.align || 'left';
+    el('#ed-leading').value = source.leading || 1.35;
+    el('#ed-underline').checked = !!source.underline;
+    el('#ed-wrap').checked = source.wrap ?? true;
+    el('#ed-wrapwidth').value =
+      (obj ? source.wrapWidth : 0) || Math.max(20, Math.floor(geo.w - dialogTarget.x - 12));
+    el('#ed-join').checked = false;
+    el('#ed-join').closest('label').hidden = !original || !content.value.includes('\n');
+    if (original && content.value.includes('\n'))
+      el('#ed-wrapwidth').value = Math.ceil(
+        Math.max(...selectedWords.map((w) => w.x + w.w)) -
+          Math.min(...selectedWords.map((w) => w.x)) +
+          2
+      );
     el('#ed-fit').checked = original && selectedWords.every((w) => w.line === first.line);
     el('#ed-fit').closest('label').hidden = !el('#ed-fit').checked;
     showFont(source, original ? 'Detected: ' + fontInfo(first) : '');
@@ -499,6 +541,37 @@ export async function mount({ root, file, signal, add, reload, go }) {
     el('#ed-dialog-hint').textContent = original
       ? 'The selected words will be removed. Move and resize the replacement to align it. The original font may differ.'
       : 'Use Enter for a new line. Drag the text after applying it to position it.';
+    fullDialog();
+    if (inline && !source.angle && innerWidth >= 600) {
+      const rect = paper.getBoundingClientRect(),
+        px = clamp(source.size * scale, 12, 58);
+      const x = rect.left + dialogTarget.x * scale,
+        y = rect.top + dialogTarget.y * scale;
+      const width = Math.min(
+        innerWidth - 16,
+        Math.max(348, Math.min((geo.w - dialogTarget.x) * scale + 16, 720))
+      );
+      const height = clamp(
+        (content.value.split('\n').length + 0.4) * px * (source.leading || 1.35) + 8,
+        44,
+        185
+      );
+      dialog.classList.add('ed-inline');
+      expand.hidden = false;
+      Object.assign(dialog.style, {
+        left: clamp(x - 9, 8, innerWidth - width - 8) + 'px',
+        top: clamp(y - 8, 8, innerHeight - height - 80) + 'px',
+        width: width + 'px',
+      });
+      Object.assign(content.style, {
+        fontSize: px + 'px',
+        height: height + 'px',
+        lineHeight: String(source.leading || 1.35),
+        color: source.color,
+        textAlign: source.align || 'left',
+        textDecoration: source.underline ? 'underline' : 'none',
+      });
+    }
     dialog.showModal();
     content.focus();
     content.select();
@@ -506,7 +579,8 @@ export async function mount({ root, file, signal, add, reload, go }) {
   el('#ed-popup-alpha').onchange = (e) => dialog.classList.toggle('see-through', e.target.checked);
   el('form').onsubmit = async (e) => {
     e.preventDefault();
-    const text = content.value.replace(/\t/g, '    ').replace(/\r/g, '');
+    let text = content.value.replace(/\t/g, '    ').replace(/\r/g, '');
+    if (el('#ed-join').checked) text = text.replace(/\s*\n\s*/g, ' ');
     if (!text.trim()) {
       content.focus();
       return;
@@ -516,6 +590,11 @@ export async function mount({ root, file, signal, add, reload, go }) {
       size: clamp(+el('#ed-fontsize').value, 4, 240),
       bold: el('#ed-bold').checked,
       italic: el('#ed-italic').checked,
+      align: el('#ed-align').value,
+      leading: clamp(+el('#ed-leading').value, 1, 3),
+      underline: el('#ed-underline').checked,
+      wrap: el('#ed-wrap').checked,
+      wrapWidth: clamp(+el('#ed-wrapwidth').value, 10, geo.w),
       color: el('#ed-ink').value,
       transparent: el('#ed-transparent').checked,
     };
@@ -1061,7 +1140,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
   paper.ondblclick = (e) => {
     if (!geo || busy || drag || !['select', 'original'].includes(mode)) return;
     if (picked()?.kind === 'text') {
-      textDialog();
+      textDialog(null, true);
       return;
     }
     if (picked()) return;
@@ -1070,7 +1149,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
       selectedWords = mode === 'original' ? words.filter((w) => w.line === word.line) : [word];
       sync();
       refresh();
-      textDialog();
+      textDialog(null, true);
     }
   };
 
@@ -1191,6 +1270,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
   busy = false;
   await run('Opening PDF locally…', async () => {
     warmFonts();
+    import('../editor/embedding.js').then((m) => m.preload()).catch(() => {});
     const result = await request('open', { file: await file.arrayBuffer() });
     total = result.total;
     await render(0);

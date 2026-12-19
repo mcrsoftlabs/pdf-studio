@@ -1,6 +1,6 @@
 import { url, requireThat } from '../core.js';
 
-// Font files chosen on the device live only in this tab's FontFaceSet.
+// Local fonts are kept in memory unless explicitly saved to IndexedDB.
 // Internal names are generated here, never interpolated from file metadata.
 const latin = new Map([
   ['Helvetica', 'Arial, sans-serif'],
@@ -37,13 +37,21 @@ export const standard = (face) => latin.has(face);
 export const isBundled = (face) => bundled.has(face);
 export function detectedFace(word) {
   const family = comparable((word.fontName || '').replace(/^[A-Z]{6}\+/, ''));
+  const builtIn = [...bundled.keys()].find((f) => family.startsWith(comparable(f)));
+  if (builtIn) return builtIn;
   for (const [key, name] of localFiles) {
-    if (family && comparable(name).replace(/regular$/, '') === family.replace(/regular$/, '')) return key;
+    if (family && comparable(name).replace(/regular$/, '') === family.replace(/regular$/, ''))
+      return key;
   }
-  const match = [...bundled.keys(), ...device.keys()]
+  const match = [...device.keys()]
     .sort((a, b) => b.length - a.length)
     .find((f) => family && family.startsWith(comparable(f)));
-  return match || (malayalam(word.text) ? 'Meera' : word.face);
+  if (match) return match;
+  if (malayalam(word.text))
+    return /serif(?!.*sans)|rachana|anjali/.test(family) && !family.includes('sans')
+      ? 'Noto Serif Malayalam'
+      : 'Meera';
+  return word.face;
 }
 export function familyOf(key) {
   const named = aliases.get(key);
@@ -51,7 +59,9 @@ export function familyOf(key) {
   const base = named ? '"' + named + '", ' + fallback : latin.get(key) || fallback;
   const comma = base.indexOf(',');
   if (bundled.has(key)) return base;
-  return base.slice(0, comma) + ', "' + aliases.get('Noto Sans Malayalam') + '"' + base.slice(comma);
+  return (
+    base.slice(0, comma) + ', "' + aliases.get('Noto Sans Malayalam') + '"' + base.slice(comma)
+  );
 }
 export function fontString(o) {
   return (o.italic ? 'italic ' : '') + (o.bold ? 'bold ' : '') + o.size + 'px ' + familyOf(o.face);
@@ -97,6 +107,46 @@ export function warmFonts() {
     [...bundled.keys()].flatMap((key) => bundled.get(key).map((_, i) => ensureFace(key, i === 1)))
   );
 }
+// Never store document data here. A font is persisted only by an explicit click.
+const filesByKey = new Map(),
+  remembered = new Set();
+async function fontStore(action, file) {
+  const db = await new Promise((resolve, reject) => {
+    const req = indexedDB.open('pdfstudio.fonts.' + url(''), 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('fonts', { keyPath: 'name' });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction('fonts', action === 'load' ? 'readonly' : 'readwrite'),
+        store = tx.objectStore('fonts');
+      const req =
+        action === 'load'
+          ? store.getAll()
+          : action === 'save'
+            ? store.put(file)
+            : store.delete(file.name);
+      tx.oncomplete = () => resolve(req.result);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+let initialized;
+export function restoreFonts() {
+  return (initialized ??= (async () => {
+    try {
+      for (const file of await fontStore('load')) {
+        try {
+          await addFile(file);
+          remembered.add(file.name);
+        } catch {}
+      }
+    } catch {} // Private browsing or storage disabled: tab-only imports still work.
+  })());
+}
 let serial = 0,
   bytes = 0;
 async function addFile(file) {
@@ -105,12 +155,22 @@ async function addFile(file) {
     file.size <= 12 * 1048576 && bytes + file.size <= 32 * 1048576,
     'Choose a smaller font or reload the app to clear added fonts.'
   );
+  for (const [id, prior] of filesByKey) {
+    if (prior.name === file.name) {
+      requireThat(
+        prior.size === file.size && prior.lastModified === file.lastModified,
+        'A different font has this filename. Rename the file before adding it.'
+      );
+      return id;
+    }
+  }
   const key = 'font-' + ++serial;
   const alias = 'PDFStudioCustom' + serial;
   const face = await new FontFace(alias, await file.arrayBuffer()).load();
   document.fonts.add(face);
   bytes += file.size;
   aliases.set(key, alias);
+  filesByKey.set(key, file);
   localFiles.set(key, file.name.replace(/\.[^.]+$/, ''));
   return key;
 }
@@ -129,11 +189,36 @@ export function fontControls(el, signal) {
     detected = '',
     automatic = true;
   function addOption(name, key) {
+    if ([...group.children].some((o) => o.value === key)) return;
     group.hidden = false;
     group.append(new Option(name, key));
   }
   for (const [key, name] of localFiles) addOption(name, key);
+  const keep = el('#ed-keep');
+  function updateKeep() {
+    const f = filesByKey.get(field.value);
+    keep.hidden = !f;
+    if (f) keep.textContent = remembered.has(f.name) ? 'Forget saved font' : 'Save font on device';
+  }
+  keep.onclick = async () => {
+    const f = filesByKey.get(field.value);
+    if (!f) return;
+    const remove = remembered.has(f.name);
+    keep.disabled = true;
+    try {
+      await fontStore(remove ? 'remove' : 'save', f);
+      if (remove) remembered.delete(f.name);
+      else remembered.add(f.name);
+      updateKeep();
+      await preview();
+    } catch {
+      status.textContent = 'Storage unavailable. This font works for this tab.';
+    } finally {
+      keep.disabled = false;
+    }
+  };
   async function preview() {
+    updateKeep();
     const v = ++version;
     const key = field.value;
     const hasML = malayalam(content.value);
@@ -155,10 +240,15 @@ export function fontControls(el, signal) {
           : device.has(key)
             ? 'Using the font installed on this device.'
             : localFiles.has(key)
-              ? 'Added for this tab only. The font file stays on this device.'
+              ? remembered.has(filesByKey.get(key).name)
+                ? 'Saved in this browser.'
+                : 'Available in this tab only.'
               : '';
-      if (hasML || !standard(key)) {
-        status.textContent = (status.textContent + ' This text saves as an image and cannot be searched.').trim();
+      if (isBundled(key)) status.textContent = 'Searchable Malayalam · Font embedded on save.';
+      else if (!standard(key)) {
+        status.textContent = (
+          status.textContent + ' This text saves as an image and cannot be searched.'
+        ).trim();
       }
       apply.disabled = false;
     } catch (e) {

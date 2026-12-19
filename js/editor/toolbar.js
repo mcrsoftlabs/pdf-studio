@@ -28,7 +28,7 @@ const modes = [
 ];
 const handles = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 export function markup(file) {
-  return `<section class="ed" data-editor-version="7.2" aria-label="Edit PDF">
+  return `<section class="ed" data-editor-version="8.0" aria-label="Edit PDF">
   <div class="ed-head">
     <div class="ed-doc">${icon('file-text', 20)}<div><strong title="${esc(file.name)}">${esc(file.name)}</strong><small id="ed-state">${sizeOf(file.size)}</small></div></div>
     <div class="ed-actions">
@@ -121,7 +121,7 @@ export function markup(file) {
             <option value="Amasis MT">Amasis MT</option>
             <option value="Amasis MT Pro">Amasis MT Pro</option>
           </optgroup>
-          <optgroup label="Added in this tab" id="ed-custom-fonts" hidden></optgroup>
+          <optgroup label="My fonts" id="ed-custom-fonts" hidden></optgroup>
         </select>
         <input type="number" min="4" max="240" step="any" value="14" id="ed-fontsize" required aria-label="Font size">
         <input type="color" id="ed-ink" aria-label="Text color">
@@ -129,18 +129,26 @@ export function markup(file) {
       <div class="ed-more-fonts">
         <button id="ed-browse-font" type="button">${icon('plus', 15)} Add font</button>
         <input type="file" id="ed-local-font" hidden accept=".ttf,.otf,.woff,.woff2" aria-label="Open a font file">
-        <small>TTF, OTF, WOFF or WOFF2 · This tab only</small>
+        <small>TTF, OTF, WOFF or WOFF2</small><button type="button" id="ed-keep" hidden>Save font on device</button>
+      </div>
+      <div class="ed-format">
+        <label>Alignment<select id="ed-align"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
+        <label>Line spacing<input type="number" min="1" max="3" step=".05" id="ed-leading"></label>
+        <label>Width (pt)<input type="number" min="10" step="any" id="ed-wrapwidth"></label>
       </div>
       <p id="ed-font-status" role="status"></p>
       <div class="ed-checks">
         <label><input type="checkbox" id="ed-italic">Italic</label>
+        <label><input type="checkbox" id="ed-underline">Underline</label>
+        <label><input type="checkbox" id="ed-wrap">Auto wrap</label>
+        <label><input type="checkbox" id="ed-join">Join as paragraph</label>
         <label><input type="checkbox" id="ed-fit" checked>Fit original width</label>
         <label><input type="checkbox" id="ed-bold">Bold</label>
         <label><input type="checkbox" id="ed-transparent" checked>Transparent background</label>
         <label><input type="checkbox" id="ed-popup-alpha">Transparent popup</label>
       </div>
       <p id="ed-dialog-hint"></p>
-      <div class="ed-dialog-actions"><button type="button" data-act="cancel">Cancel</button><button class="primary" type="submit">Apply text</button></div>
+      <div class="ed-dialog-actions"><button type="button" id="ed-expand" hidden>Format</button><button type="button" data-act="cancel">Cancel</button><button class="primary" type="submit">Apply text</button></div>
     </form>
   </dialog>
   <dialog id="ed-image" aria-labelledby="ed-image-title">

@@ -208,22 +208,22 @@ function aiSettings() {
     notice(LOCAL.set('summary', e.target.value) ? 'Preference saved.' : 'Storage is unavailable.');
 }
 function about() {
-  main.innerHTML = `<div class="route-intro"><h1>About PDF Studio</h1><p>A browser workspace for private document processing.<br>
+  main.innerHTML = `<div class="route-intro"><h1>PDF Studio v8.0</h1><p>A browser workspace for private document processing.<br>
     Designed and Developed by <strong style="white-space: nowrap; color: var(--ink)">Mithun C Nair</strong></p></div>
     <div class="info-grid">
     <section class="panel"><h2>${icon('shield-check')} Your files</h2>
     <p>PDF operations run in this tab and local workers. No document uploads, tracking scripts or cloud AI services are used.</p>
-    <p>Closing or reloading clears the working files. Your downloads remain on the device. Settings, favorites and saved workflow options stay in this browser. Use a trusted origin for sensitive files.</p>
+    <p>Closing or reloading clears the working files. Your downloads remain on the device. Settings, favorites and saved workflow options stay in this browser. Fonts you save stay in this browser until forgotten or site storage is cleared. Use a trusted origin for sensitive files.</p>
     ${button('forget', 'trash-2', 'Clear working files')}</section>
     <section class="panel"><h2>${icon('download')} Work offline</h2>
-    <p>The shell is saved on first visit. Other tools and language packs are saved when used. Prepare the whole app now to use every bundled tool offline, including OCR and translation (about 111 MiB).</p>
+    <p>The shell is saved on first visit. Other tools and language packs are saved when used. Prepare the whole app now to use every bundled tool offline, including OCR and translation (about 112 MiB).</p>
     <div class="row">${button('prepare', 'download', 'Prepare offline files', 'primary')}${installEvent ? button('install', 'plus', 'Install app') : ''}</div>
     <div id="prepare-status" role="status"></div><p>Use your browser’s install option or Add to Home Screen. Browser storage can be evicted. Refresh the offline files after updates.</p></section>
     <section class="panel"><h2>${icon('file-check-2')} Working copies</h2>
     <p>Keep the original. Edits can invalidate digital signatures. The signature tool adds a visual mark. Cropping only changes the visible box. Use Redact to rebuild pages without the original objects.</p>
     <p>Office imports are best-effort conversions. Review layout, OCR, extracted tables and translations before sharing. Check archival results with a PDF/A validator.</p></section>
     <section class="panel"><h2>${icon('layers')} Under the hood</h2>
-    <p>PDF.js renders documents. pdf-lib creates and edits them. qpdf provides AES-256 password protection. Tesseract recognizes English and Malayalam scans.</p>
+    <p>PDF.js renders documents. HarfBuzz shapes Malayalam text for the editor. pdf-lib creates and edits them. qpdf provides AES-256 password protection. Tesseract recognizes English and Malayalam scans.</p>
     <p>Page rendering uses device-aware limits. For large files, process a few pages at a time.</p>
     <a class="more-link" href="./lib/LICENSES.txt" target="_blank" rel="noopener">Third-party notices ${icon('arrow-up-right', 16)}</a></section></div>`;
   $('#forget').onclick = () => {

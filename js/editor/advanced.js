@@ -1,5 +1,5 @@
 import { canvasFor, clamp, mobile, requireThat } from '../core.js';
-import { label, placed } from './objects.js?editor=7.2';
+import { label, placed } from './objects.js?editor=8.0';
 import { detectedFace } from './fonts.js';
 
 // Text coordinates in PDFium are baseline origins. Map our upright text box
@@ -43,12 +43,30 @@ export function replaceLabel(words, text, geo, style = styleOf(words[0]), fit = 
 // part of a PDF word, and never merge occurrences on separate lines.
 export function findOnPage(model, words, query, caseSensitive, whole) {
   const results = [];
-  const literal = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const literal = query.normalize().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const rx = new RegExp(literal, caseSensitive ? 'gu' : 'giu');
   function find(text, spans, object) {
-    for (const match of text.matchAll(rx)) {
-      const start = match.index,
-        end = start + match[0].length;
+    const normalized = text.normalize();
+    let indices;
+    if (normalized !== text) {
+      indices = [0];
+      if (typeof Intl.Segmenter === 'function') {
+        let offset = 0;
+        for (const { segment, index } of new Intl.Segmenter('ml', {
+          granularity: 'grapheme',
+        }).segment(text)) {
+          if (segment === segment.normalize())
+            for (let i = 1; i < segment.length; i++) indices[offset + i] = index + i;
+          offset += segment.normalize().length;
+          indices[offset] = index + segment.length;
+        }
+      } else
+        for (let i = 1; i <= text.length; i++) indices[text.slice(0, i).normalize().length] = i;
+    }
+    for (const match of normalized.matchAll(rx)) {
+      const start = indices ? indices[match.index] : match.index,
+        end = indices ? indices[match.index + match[0].length] : match.index + match[0].length;
+      if (start == null || end == null) continue;
       if (
         whole &&
         (/[\p{L}\p{N}\p{M}_]$/u.test(text.slice(0, start)) ||

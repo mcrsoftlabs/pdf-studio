@@ -1,6 +1,6 @@
 /* PDF Studio. Change VERSION on every deployment and refresh offline-assets.js for file changes. */
 importScripts('./offline-assets.js');
-const VERSION = 'v7.2';
+const VERSION = 'v8.0';
 const ROOT = new URL(self.registration.scope);
 const PREFIX = 'pdfstudio-' + encodeURIComponent(ROOT.pathname) + '-cache-';
 const CACHE = PREFIX + VERSION;
@@ -45,6 +45,15 @@ const OPTIONAL = [
 const EDITOR = [
   'js/tools/edit.js',
   'js/editor/client.js',
+  'js/editor/embedding.js',
+  'lib/harfbuzz/index.mjs',
+  'lib/harfbuzz/harfbuzz.js',
+  'lib/harfbuzz/harfbuzz.wasm',
+  'lib/harfbuzz/LICENSE',
+  'fonts/Manjari-400.ttf',
+  'fonts/Manjari-700.ttf',
+  'fonts/NotoSerifMalayalam-400.ttf',
+  'fonts/NotoSerifMalayalam-700.ttf',
   'js/editor/fonts.js',
   'js/editor/advanced.js',
   'js/editor/engine.js',
@@ -56,7 +65,9 @@ const EDITOR = [
   'lib/pdfium/LICENSES.txt',
 ];
 // Keep old browser HTTP caches from mixing releases of the editor.
-const editorCode = new Set(EDITOR.filter((path) => !path.startsWith('lib/')));
+const editorCode = new Set(
+  EDITOR.filter((path) => path.startsWith('js/') || path.startsWith('css/'))
+);
 function editorRequest(key) {
   const url = new URL(key);
   url.searchParams.set('editor', VERSION.slice(1));
@@ -64,11 +75,11 @@ function editorRequest(key) {
 }
 async function checkEditor(path, response) {
   const marker = {
-    'js/editor/toolbar.js': 'data-editor-version="7.2"',
-    'js/tools/edit.js': 'toolbar.js?editor=7.2',
-    'js/editor/advanced.js': 'detectedFace',
-    'js/editor/objects.js': 'fontString',
-    'js/editor/fonts.js': 'fontControls',
+    'js/editor/toolbar.js': 'data-editor-version="8.0"',
+    'js/tools/edit.js': 'toolbar.js?editor=8.0',
+    'js/editor/advanced.js': 'objects.js?editor=8.0',
+    'js/editor/objects.js': 'encodeLines',
+    'js/editor/fonts.js': 'restoreFonts',
   }[path];
   if (!marker) return;
   const source = await response.clone().text();

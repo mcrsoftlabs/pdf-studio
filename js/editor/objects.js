@@ -10,9 +10,9 @@ import {
   tick,
 } from '../core.js';
 
-import { fontString as font, standard } from './fonts.js';
+import { fontString as font, standard, isBundled, malayalam } from './fonts.js';
 // All object positions use points on the displayed (cropped, rotated) page.
-// Standard text uses PDF fonts. Custom runs use the same browser shaping as the preview.
+// Standard and bundled fonts use PDF text. Device-only fonts use the browser preview as an image.
 const measure = document.createElement('canvas').getContext('2d');
 export const isLine = (o) => o.kind === 'line' || o.kind === 'arrow';
 export const bounds = (p, q) => ({
@@ -34,12 +34,31 @@ export function placed(o, geo) {
 
 export function label(o, geo) {
   measure.font = font(o);
-  const lines = o.text.split('\n');
-  const tw = Math.max(1, ...lines.map((line) => measure.measureText(line).width));
-  const spacing = o.size * 1.35,
+  const lines = [];
+  for (const raw of o.text.split('\n')) {
+    if (!o.wrap || !o.wrapWidth || measure.measureText(raw).width <= o.wrapWidth) {
+      lines.push(raw);
+      continue;
+    }
+    let current = '';
+    for (const word of raw.split(/(\s+)/)) {
+      if (current.trim() && measure.measureText(current + word).width > o.wrapWidth) {
+        lines.push(current.trimEnd());
+        current = '';
+      }
+      if (current || word.trim()) current += word;
+    }
+    if (current) lines.push(current);
+  }
+  const tw = Math.max(
+    1,
+    o.wrap && o.align && o.align !== 'left' ? o.wrapWidth || 0 : 0,
+    ...lines.map((line) => measure.measureText(line).width)
+  );
+  const spacing = o.size * (o.leading || 1.35),
     th = spacing * lines.length;
   const swap = o.angle % 2 === 1;
-  return placed({ ...o, tw, th, w: swap ? th : tw, h: swap ? tw : th, spacing }, geo);
+  return placed({ ...o, lines, tw, th, w: swap ? th : tw, h: swap ? tw : th, spacing }, geo);
 }
 
 export function shape(kind, p, q, options) {
@@ -88,8 +107,15 @@ export function hit(o, p, tolerance) {
 function paintLabel(ctx, o) {
   ctx.font = font(o);
   ctx.fillStyle = o.color;
-  o.text.split('\n').forEach((s, i) => ctx.fillText(s, 0, o.size + i * o.spacing));
+  (o.lines || o.text.split('\n')).forEach((s, i) => {
+    const w = ctx.measureText(s).width,
+      x = shift(o, o.tw - w),
+      y = o.size + i * o.spacing;
+    ctx.fillText(s, x, y);
+    if (o.underline) ctx.fillRect(x, y + o.size * 0.12, w, o.size * 0.055);
+  });
 }
+const shift = (o, delta) => delta * (o.align === 'center' ? 0.5 : o.align === 'right' ? 1 : 0);
 export function paint(ctx, o) {
   const { kind, x, y, w, h, color, weight } = o;
   ctx.save();
@@ -147,17 +173,31 @@ async function drawText(doc, page, o, y, color, fonts) {
     } catch {
       latin = false;
     }
+  const lines = o.lines || o.text.split('\n');
   if (latin) {
-    const lines = o.text.split('\n');
-    const width = Math.max(0.01, ...lines.map((line) => face.widthOfTextAtSize(line, o.size)));
+    const width = Math.max(
+      0.01,
+      o.align && o.align !== 'left' ? o.tw : 0,
+      ...lines.map((line) => face.widthOfTextAtSize(line, o.size))
+    );
     page.pushOperators(
       pushGraphicsState(),
       concatTransformationMatrix(o.w / width, 0, 0, o.h / o.th, o.x, y)
     );
     lines.forEach((line, i) => {
+      const w = face.widthOfTextAtSize(line, o.size),
+        x = shift(o, width - w);
+      if (o.underline)
+        page.drawRectangle({
+          x,
+          y: o.th - o.size * 1.175 - i * o.spacing,
+          width: w,
+          height: o.size * 0.055,
+          color,
+        });
       if (line)
         page.drawText(line, {
-          x: 0,
+          x,
           y: o.th - o.size - i * o.spacing,
           size: o.size,
           font: face,
@@ -166,7 +206,69 @@ async function drawText(doc, page, o, y, color, fonts) {
     });
     page.pushOperators(popGraphicsState());
   } else {
-    // Canvas text shaping supports Malayalam conjuncts and vowel signs.
+    if (isBundled(o.face) || (standard(o.face) && malayalam(o.text))) {
+      const { encodeLines } = await import('./embedding.js');
+      const rows = await encodeLines(doc, fonts, o, lines);
+      if (!rows)
+        throw Error(
+          'Unsupported character. Remove unusual symbols or choose a local font for visual export.'
+        );
+      const {
+        beginText,
+        endText,
+        setFontAndSize,
+        setTextMatrix,
+        setFillingColor,
+        showText,
+        PDFHexString,
+      } = PDFLib;
+      page.pushOperators(
+        pushGraphicsState(),
+        concatTransformationMatrix(o.w / o.tw, 0, 0, o.h / o.th, o.x, y),
+        setFillingColor(color)
+      );
+      rows.forEach((runs, i) => {
+        const width = runs.reduce((n, r) => n + r.width, 0);
+        if (!width) return;
+        measure.font = font(o);
+        const w = measure.measureText(lines[i]).width,
+          x = shift(o, o.tw - w),
+          baseline = o.th - o.size - i * o.spacing;
+        if (o.underline)
+          page.drawRectangle({
+            x,
+            y: baseline - o.size * 0.175,
+            width: w,
+            height: o.size * 0.055,
+            color,
+          });
+        page.pushOperators(
+          beginText(),
+          setTextMatrix(w / width, 0, o.italic ? 0.2 : 0, 1, x, baseline)
+        );
+        const stroke = o.bold && runs.some((r) => !r.font.name.endsWith('-700'));
+        page.pushOperators(PDFLib.setTextRenderingMode(0));
+        if (stroke)
+          page.pushOperators(
+            PDFLib.setStrokingColor(color),
+            PDFLib.setLineWidth(o.size * 0.025),
+            PDFLib.setTextRenderingMode(2)
+          );
+        for (const r of runs) {
+          if (!r.font.keys) r.font.keys = new WeakMap();
+          if (!r.font.keys.has(page))
+            r.font.keys.set(page, page.node.newFontDictionary('Studio', r.font.ref));
+          page.pushOperators(
+            setFontAndSize(r.font.keys.get(page), o.size),
+            showText(PDFHexString.of(r.codes))
+          );
+        }
+        page.pushOperators(endText());
+      });
+      page.pushOperators(popGraphicsState());
+      return;
+    }
+    // Unlicensed device font bytes never enter the PDF.
     const pad = o.size * 0.6,
       w = o.tw + pad * 2,
       h = o.th + pad * 2;
@@ -269,5 +371,7 @@ export async function exportPdf(file, pages, request, signal) {
     page.pushOperators(popGraphicsState());
     await tick();
   }
+  if ([...fonts.keys()].some((k) => typeof k === 'string' && k.startsWith('unicode:')))
+    (await import('./embedding.js')).finishFonts(doc, fonts);
   return savePdf(file, 'edited', doc);
 }
