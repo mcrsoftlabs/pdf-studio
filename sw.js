@@ -1,6 +1,6 @@
 /* PDF Studio. Change VERSION on every deployment and refresh offline-assets.js for file changes. */
 importScripts('./offline-assets.js');
-const VERSION = 'v1';
+const VERSION = 'v5';
 const ROOT = new URL(self.registration.scope);
 const PREFIX = 'pdfstudio-' + encodeURIComponent(ROOT.pathname) + '-cache-';
 const CACHE = PREFIX + VERSION;
@@ -33,7 +33,26 @@ const OPTIONAL = [
   'lib/pdfjs/pdf.min.js',
   'lib/pdfjs/pdf.worker.min.js',
 ];
-const known = new Set([...CORE, ...OPTIONAL, ...self.PDFSTUDIO_ASSETS]);
+// Editor patch supports existing offline inventories, including those without
+// optional translation packs. Cache these dependencies on demand or on prepare.
+const EDITOR = [
+  'js/tools/edit.js',
+  'js/editor/client.js',
+  'js/editor/engine.js',
+  'js/editor/objects.js',
+  'js/editor/toolbar.js',
+  'css/editor.css',
+  'lib/pdfium/index.browser.js',
+  'lib/pdfium/pdfium.wasm',
+  'lib/pdfium/LICENSES.txt',
+];
+const PREVIEWS = [
+  'css/previews.css',
+  'js/pages/board.js',
+  'js/pages/preview.js',
+  'js/pages/compose.js',
+];
+const known = new Set([...CORE, ...OPTIONAL, ...EDITOR, ...PREVIEWS, ...self.PDFSTUDIO_ASSETS]);
 const absolute = (path) => new URL(path, ROOT).href;
 const cacheable = (r) =>
   r && r.status === 200 && r.type === 'basic' && !r.redirected && !r.headers.has('Content-Range');

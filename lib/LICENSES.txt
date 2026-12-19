@@ -3335,14 +3335,18 @@ License-Reference: /usr/share/common-licenses/GPL-3
 
 
 ============================================================================
-Bergamot Translator 0.4.9 and EN-ES, ES-EN model files | MPL-2.0
+Bergamot Translator 0.4.9 and EN-ES, ES-EN, EN-ML and ML-EN model files | MPL-2.0
 ============================================================================
 Bergamot Project and Mozilla contributors. Source code and model distributions available at
 https://github.com/browsermt/bergamot-translator
 https://www.npmjs.com/package/@browsermt/bergamot-translator/v/0.4.9
 https://github.com/mozilla/firefox-translations-models
 https://bergamot.s3.amazonaws.com/models/index.json
-The local registry is restricted to these two pairs and uses relative URLs. The model binary checksums are unchanged.
+English–Malayalam and Malayalam–English model files from Mozilla Translations (MPL 2.0).
+https://github.com/mozilla/translations
+https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/db/models.json
+https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/translations-models/records
+The local registry is restricted to these four directions and uses relative URLs. The model binary checksums are unchanged.
 Mozilla Public License Version 2.0
 ==================================
 

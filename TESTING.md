@@ -25,3 +25,12 @@ The packaged project requires no test runner. These checks can be repeated with 
 6. Save a two-step workflow, reload, select the saved recipe and supply another file. Verify that passwords and input files are absent from local storage. Recheck the output before sharing it.
 7. Try a deliberately wrong password. Confirm that no unlocked output is produced. On a redaction test, inspect every page visually and verify the source text and attachments are absent.
 8. Check the archive by extracting it into an empty directory and serving its project folder. Verify the case of every asset path. When deploying from a Windows checkout, keep `.gitattributes` so translation and font binaries retain their exact bytes.
+
+## Malayalam update
+
+The local model was exercised in Chromium with the browser Translator API disabled. A synthetic 33-page English estimate was translated online and again after an offline reload. The test checked the last page, sample numerical cells and totals across all pages. A separate Malayalam sentence was translated back to English. This is a functional test, not a guarantee of terminology or numerical accuracy.
+
+
+## Combined release
+
+The Edit PDF and Preview updates are included. The preview tests covered file reordering, separate rotation of duplicate pages, deletion, undo, multiple-document output, ZIP splitting, touch input, cancelled drags, mobile widths of 320 and 360 pixels and cached offline operations. Export checks used a separate PDF reader to compare page content and rotation. Test the published site on the intended device, especially for large inputs.

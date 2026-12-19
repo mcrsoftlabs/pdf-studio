@@ -2,9 +2,9 @@
 const groups = {
   Organize: [
     ['merge', 'Merge PDF', 'Combine multiple PDFs into one file.', 'merge', 'blue'],
-    ['split', 'Split PDF', 'Separate pages into individual files.', 'scissors', 'orange'],
+    ['split', 'Split PDF', 'Select pages to extract or split into files.', 'scissors', 'orange'],
     ['rotate', 'Rotate PDF', 'Turn pages in any direction.', 'rotate-cw', 'teal'],
-    ['organize', 'Organize PDF', 'Reorder, duplicate, or remove pages.', 'layout-grid', 'purple'],
+    ['organize', 'Organize PDF', 'Arrange, add, rotate, or remove pages.', 'layout-grid', 'purple'],
   ],
   Optimize: [
     ['compress', 'Compress PDF', 'Reduce the size of your PDF.', 'minimize-2', 'red'],
@@ -46,7 +46,7 @@ const groups = {
     ],
   ],
   Edit: [
-    ['edit', 'Edit PDF', 'Add text, drawings, and highlights.', 'square-pen', 'purple'],
+    ['edit', 'Edit PDF', 'Edit or delete PDF text. Add shapes and whiteout.', 'square-pen', 'purple'],
     ['sign', 'Sign PDF', 'Draw a signature or add a date stamp.', 'signature', 'blue'],
     ['watermark', 'Watermark', 'Stamp pages with custom text.', 'stamp', 'teal'],
     ['crop', 'Crop PDF', 'Trim the visible page area.', 'crop', 'orange'],
@@ -82,7 +82,7 @@ export const tools = Object.entries(groups).flatMap(([category, list]) =>
     tone,
     category,
     accept: types[id] || '.pdf',
-    multi: ['merge', 'compare', 'jpg-to-pdf', 'scan'].includes(id),
+    multi: ['merge', 'organize', 'compare', 'jpg-to-pdf', 'scan'].includes(id),
   }))
 );
 export const byId = (id) => tools.find((tool) => tool.id === id);

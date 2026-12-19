@@ -199,7 +199,7 @@ function aiSettings() {
       <label class="field"><span>Summary engine</span><select id="summary"><option value="extract">Local sentence ranking</option><option value="browser">Browser AI with local fallback</option></select></label>
       <p>Browser Summarizer API · ${'Summarizer' in self ? 'Detected' : 'Unavailable here'}</p><a class="more-link" href="#tool/summarize">Summarize a PDF ${icon('arrow-right')}</a>
     </section>
-    <section class="panel"><h2>${icon('languages')} Translation</h2><p>English and Spanish work in both directions with bundled Bergamot models. Prepare offline files before disconnecting.</p>
+    <section class="panel"><h2>${icon('languages')} Translation</h2><p>English ↔ Malayalam and English ↔ Spanish work offline with bundled Bergamot models. Prepare offline files before disconnecting.</p>
       <p>Other languages require your browser’s on-device Translator API. Support depends on the language pair and device. The browser may download a language pack.</p>
       <p>Browser Translator API · ${'Translator' in self ? 'Detected' : 'Unavailable here'}</p><a class="more-link" href="#tool/translate">Translate a PDF ${icon('arrow-right')}</a>
     </section></div>`;
@@ -215,7 +215,7 @@ function about() {
     <p>Closing or reloading clears the working files. Your downloads remain on the device. Settings, favorites and saved workflow options stay in this browser. Use a trusted origin for sensitive files.</p>
     ${button('forget', 'trash-2', 'Clear working files')}</section>
     <section class="panel"><h2>${icon('download')} Work offline</h2>
-    <p>The shell is saved on first visit. Other tools and language packs are saved when used. Prepare the whole app now to use every bundled tool offline, including OCR and translation (about 69 MB).</p>
+    <p>The shell is saved on first visit. Other tools and language packs are saved when used. Prepare the whole app now to use every bundled tool offline, including OCR and translation (about 111 MiB).</p>
     <div class="row">${button('prepare', 'download', 'Prepare offline files', 'primary')}${installEvent ? button('install', 'plus', 'Install app') : ''}</div>
     <div id="prepare-status" role="status"></div><p>Use your browser’s install option or Add to Home Screen. Browser storage can be evicted. Refresh the offline files after updates.</p></section>
     <section class="panel"><h2>${icon('file-check-2')} Working copies</h2>
@@ -361,7 +361,20 @@ window.addEventListener('offline', status);
 window.addEventListener('online', status);
 status();
 if ('serviceWorker' in navigator) {
+  // A direct link can import a tool before the first worker takes control.
+  // Replay only already-requested static JS modules so the next visit can be offline.
+  let firstControl = !navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (firstControl && navigator.serviceWorker.controller) {
+      firstControl = false;
+      const modules = new Set(
+        performance
+          .getEntriesByType('resource')
+          .map((entry) => entry.name)
+          .filter((name) => name.startsWith(new URL('js/', ROOT).href) && name.endsWith('.js'))
+      );
+      Promise.allSettled([...modules].map((name) => fetch(name)));
+    }
     status();
     if (navigator.serviceWorker.controller && state.files.length)
       notice('Offline files updated. Finish your work before reloading.');

@@ -69,7 +69,7 @@ function syncBrush(form, id) {
       if (input) input.closest('label').hidden = !modes.includes(mode);
     }
   };
-  if (['edit', 'sign'].includes(id)) {
+  if (id === 'sign') {
     form.addEventListener('change', update);
     update();
   }
@@ -102,6 +102,11 @@ export async function workspace({ main, id, signal, go, reload }) {
     $('#tool-select').onchange = (e) => go(e.target.value);
     return;
   }
+  if (module.mount) {
+    main.innerHTML = head + '<div id="custom-tool"></div>';
+    $('#tool-select').onchange = (e) => go(e.target.value);
+    return module.mount({ root: $('#custom-tool'), file, signal, add, go, reload });
+  }
   const preview = t.accept === '.pdf' && id !== 'unlock';
   main.innerHTML =
     head +
@@ -129,6 +134,27 @@ export async function workspace({ main, id, signal, go, reload }) {
       notice
     );
     signal.addEventListener('abort', () => stage.close(), { once: true });
+    const picker = document.createElement('button');
+    picker.type = 'button';
+    picker.title = 'Browse page previews';
+    picker.innerHTML = icon('layout-grid', 15) + ' Pages';
+    picker.disabled = true;
+    $('.stage-bar', stage.root).prepend(picker);
+    stage.ready.then(() => {
+      if (!signal.aborted) picker.disabled = !stage.pdf;
+    });
+    picker.onclick = async () => {
+      if (stage.busy || !stage.pdf || signal.aborted) return;
+      picker.disabled = true;
+      try {
+        const { browse } = await import('./pages/board.js');
+        if (!signal.aborted) await browse(stage, file, signal);
+      } catch (e) {
+        if (!signal.aborted) notice(errorText(e));
+      } finally {
+        if (!signal.aborted) picker.disabled = false;
+      }
+    };
   } else if ($('.photo')) {
     const image = URL.createObjectURL(file);
     $('.photo').src = image;

@@ -1,0 +1,101 @@
+import { esc, sizeOf } from '../core.js';
+import { icon } from '../icons.js';
+
+const drawing = {
+  ellipse: '<ellipse cx="12" cy="12" rx="10" ry="7.5"/>',
+  line: '<path d="M4 20 20 4"/>',
+  whiteout: '<path d="M10 20H6l-4-4L15 3l7 7-10 10H9m-2-9 7 7M11 20h11"/>',
+};
+function glyph(key) {
+  return drawing[key]
+    ? `<svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round">${drawing[key]}</svg>`
+    : icon(key, 17);
+}
+const btn = (id, key, text, title = text, cls = '') =>
+  `<button type="button" data-act="${id}" class="${cls}" title="${title}" aria-label="${title}">${glyph(key)}${text ? `<span>${text}</span>` : ''}</button>`;
+const modes = [
+  ['select', 'mouse-pointer-2', 'Select / Move'],
+  ['original', 'text-cursor-input', 'PDF Text'],
+  ['ellipse', 'ellipse', 'Ellipse'],
+  ['rectangle', 'rectangle-horizontal', 'Rectangle'],
+  ['line', 'line', 'Line'],
+  ['arrow', 'arrow-up-right', 'Arrow'],
+  ['text', 'type', 'Text'],
+  ['whiteout', 'whiteout', 'Whiteout'],
+  ['highlight', 'highlighter', 'Highlight'],
+];
+const handles = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+export function markup(file) {
+  return `<section class="ed" aria-label="Edit PDF">
+  <div class="ed-head">
+    <div class="ed-doc">${icon('file-text', 20)}<div><strong title="${esc(file.name)}">${esc(file.name)}</strong><small id="ed-state">${sizeOf(file.size)}</small></div></div>
+    <div class="ed-actions">
+      ${btn('import', 'folder-open', 'Import PDF')}
+      ${btn('clear', 'x', 'Clear PDF', 'Clear PDF')}
+      <i></i>
+      ${btn('undo', 'undo-2', 'Undo', 'Undo (Ctrl+Z)')}
+      ${btn('redo', 'redo-2', 'Redo', 'Redo (Ctrl+Y)')}
+      ${btn('delete', 'trash-2', 'Delete Selected', 'Delete Selected', 'ed-delete')}
+      ${btn('save', 'download', 'Save As PDF', 'Save As PDF', 'primary')}
+    </div>
+  </div>
+  <div class="ed-tools ed-strip" role="group" aria-label="Editing tools">
+    ${modes.map(([mode, key, label]) => `<button type="button" data-mode="${mode}" aria-pressed="${mode === 'select'}">${glyph(key)}${label}</button>`).join('')}
+  </div>
+  <div class="ed-controls">
+    <div class="ed-settings ed-strip" aria-label="Selection and appearance">
+      <span id="ed-selection">Page preview</span>
+      ${btn('change', 'square-pen', 'Edit text')}
+      <label><span>Color</span><input aria-label="Color" id="ed-color" type="color" value="#d31c2e"></label>
+      <label><span>Width</span><input id="ed-width" type="number" min="0.5" max="32" step=".5" value="2" inputmode="decimal" aria-label="Stroke width in points"></label>
+      <label>Size<input id="ed-size" type="number" min="4" max="240" step="1" value="14" inputmode="decimal" aria-label="Text size in points"></label>
+      <label><input id="ed-fill" type="checkbox" checked>Transparent</label>
+    </div>
+    <div class="ed-nav ed-strip" role="group" aria-label="Page and zoom">
+      ${btn('prev', 'chevron-left', '', 'Previous page')}
+      <input id="ed-page" type="number" min="1" value="1" inputmode="numeric" aria-label="Page number">
+      <span id="ed-total"></span>
+      ${btn('next', 'chevron-right', '', 'Next page')}
+      <button type="button" data-mode="pan" aria-pressed="false" aria-label="Pan" title="Pan">${glyph('hand')}</button>
+      <i></i>
+      ${btn('minus', 'zoom-out', '', 'Zoom out')}
+      <button type="button" data-act="fit" title="Fit to width" aria-label="Fit to width">100%</button>
+      ${btn('plus', 'zoom-in', '', 'Zoom in')}
+    </div>
+  </div>
+  <div class="ed-help" role="status" id="ed-help" aria-live="polite">Opening the local editor…</div>
+  <div class="ed-view" tabindex="0" aria-label="Page preview">
+    <div class="ed-pad">
+      <div class="ed-paper" hidden>
+        <canvas class="ed-base" aria-hidden="true"></canvas>
+        <canvas class="ed-layer" aria-label="Select PDF text and edit objects"></canvas>
+        <div class="ed-frame" hidden>${handles.map((h) => `<span data-grip="${h}"></span>`).join('')}</div>
+      </div>
+    </div>
+  </div>
+  <div class="ed-footer">${icon('shield-check', 16)}<span>Local editing · Whiteout only covers content. For private information, use <a href="#tool/redact">Redact PDF</a>.</span></div>
+  <dialog class="ed-popup" aria-labelledby="ed-title">
+    <form>
+      <h2 id="ed-title">Add text</h2>
+      <textarea id="ed-content" rows="4" aria-label="Text" maxlength="4000" required placeholder="Type here…"></textarea>
+      <div class="ed-fields">
+        <select aria-label="Font" id="ed-font">
+          <option value="Helvetica">Helvetica</option>
+          <option value="Times">Times</option>
+          <option value="Courier">Courier</option>
+        </select>
+        <input type="number" min="4" max="240" step="any" value="14" id="ed-fontsize" required aria-label="Font size">
+        <input type="color" id="ed-ink" aria-label="Text color">
+      </div>
+      <div class="ed-checks">
+        <label><input type="checkbox" id="ed-bold">Bold</label>
+        <label><input type="checkbox" id="ed-transparent" checked>Transparent background</label>
+        <label><input type="checkbox" id="ed-popup-alpha">Transparent popup</label>
+      </div>
+      <p id="ed-dialog-hint"></p>
+      <div class="ed-dialog-actions"><button type="button" data-act="cancel">Cancel</button><button class="primary" type="submit">Apply text</button></div>
+    </form>
+  </dialog>
+</section>
+<div id="result"></div>`;
+}

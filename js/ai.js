@@ -1,7 +1,7 @@
 import { LOCAL, requireThat, url } from './core.js';
 import { chunks } from './text.js';
 // No network inference or API keys. Browser-managed models run on the device.
-const builtIn = (from, to) => ['enes', 'esen'].includes(from + to);
+const builtIn = (from, to) => ['enes', 'esen', 'enml', 'mlen'].includes(from + to);
 const nativeOpts = (kind, opts) =>
   kind === 'translate'
     ? { sourceLanguage: opts.from, targetLanguage: opts.to }
@@ -72,7 +72,7 @@ export const AI = {
       };
     requireThat(
       status !== 'unavailable',
-      'This language pair needs a supported on-device Translator API. English ↔ Spanish is bundled.'
+      'This language pair needs a supported on-device Translator API. English ↔ Malayalam and English ↔ Spanish are bundled.'
     );
     const pieces = chunks(text, translation ? 1650 : 3400),
       out = [];
@@ -87,6 +87,9 @@ export const AI = {
           downloadTimeout: 90000,
         });
         await model.worker;
+        if (opts.documentPages && [opts.from, opts.to].includes('ml')) {
+          return await translateDocument(model, opts, job);
+        }
         job.signal.addEventListener(
           'abort',
           () => {
@@ -134,3 +137,105 @@ export const AI = {
     }
   },
 };
+
+// Keep short estimate headings consistent. Only apply the glossary to full table cells.
+const tableTerms = new Map(
+  Object.entries({
+    'sl no': 'ക്രമ നമ്പർ',
+    'sl. no': 'ക്രമ നമ്പർ',
+    'serial no': 'ക്രമ നമ്പർ',
+    no: 'എണ്ണം',
+    nos: 'എണ്ണം',
+    specification: 'പ്രവൃത്തി വിവരണം',
+    description: 'വിവരണം',
+    particulars: 'വിശദാംശങ്ങൾ',
+    length: 'നീളം',
+    width: 'വീതി',
+    breadth: 'വീതി',
+    depth: 'ആഴം',
+    height: 'ഉയരം',
+    quantity: 'അളവ്',
+    qty: 'അളവ്',
+    'total quantity': 'ആകെ അളവ്',
+    'total quantity in cum': 'ആകെ അളവ് (ഘനമീറ്ററിൽ)',
+    total: 'ആകെ',
+    unit: 'യൂണിറ്റ്',
+    rate: 'നിരക്ക്',
+    amount: 'തുക',
+    'grand total': 'ആകെ തുക',
+    cf: 'Cf',
+    'main pillar footings': 'പ്രധാന തൂണുകളുടെ അടിത്തറകൾ',
+    'spiral stair base': 'ചുറ്റുഗോവണിയുടെ അടിത്തറ',
+    'circular planter': 'വൃത്താകൃതിയിലുള്ള പ്ലാന്റർ',
+    'earth work': 'മണ്ണുപണി',
+    'earth work in excavation by mechanical means':
+      'യന്ത്രം ഉപയോഗിച്ച് മണ്ണ് കുഴിച്ചെടുക്കുന്ന പ്രവൃത്തി',
+  })
+);
+
+// Separate positioned PDF cells. Keep numeric columns and page order intact.
+async function translateDocument(model, opts, job) {
+  const pages = opts.documentPages;
+  const outputs = [],
+    entries = new Map();
+  const sourcePattern = opts.from === 'en' ? /[A-Za-z]/ : /[\u0D00-\u0D7F]/;
+  for (const page of pages) {
+    const rows = page.rows.map((row) =>
+      row.cells.map((cell) => {
+        if (opts.to === 'ml' && row.cells.length > 1) {
+          const term = tableTerms.get(
+            cell.trim().toLowerCase().replace(/\.$/, '').replace(/\s+/g, ' ')
+          );
+          if (term) return [{ text: term }];
+        }
+        if (!sourcePattern.test(cell)) return [{ text: cell }];
+        return chunks(cell, 520).map((original) => {
+          const key = original.trim();
+          if (!entries.has(key)) entries.set(key, { original: key, text: key });
+          return entries.get(key);
+        });
+      })
+    );
+    outputs.push({ index: page.index, rows });
+  }
+  const all = [...entries.values()];
+  const numbers = (t) => (t.match(/[0-9]+(?:[.,][0-9]+)*/g) || []).join('|');
+  const translate = async (text) =>
+    (await model.translate({ from: opts.from, to: opts.to, text, html: false })).target.text.trim();
+  let flagged = 0;
+  for (let i = 0; i < all.length; ) {
+    job.report('Translating text ' + (i + 1) + ' / ' + all.length, i / all.length);
+    const batch = [];
+    let size = 0;
+    while (i < all.length && size < 1050 && batch.length < 24) {
+      const item = all[i++];
+      batch.push(item);
+      size += item.original.length + 1;
+    }
+    const response = (await translate(batch.map((item) => item.original).join('\n'))).split(/\r?\n/);
+    for (const [k, item] of batch.entries()) {
+      job.signal.throwIfAborted();
+      const output = (
+        response.length === batch.length ? response[k] : await translate(item.original)
+      ).trim();
+      if (!output || numbers(output) !== numbers(item.original)) {
+        flagged++;
+        item.text = '[Original: ' + item.original + ']';
+      } else item.text = output;
+    }
+  }
+  const text = outputs
+    .map(({ index, rows }) =>
+      [
+        (opts.to === 'ml' ? 'പേജ് ' : 'Page ') + (index + 1),
+        ...rows.map((row) => row.map((parts) => parts.map((item) => item.text).join(' ')).join('\t')),
+      ].join('\n')
+    )
+    .join('\n\n');
+  return {
+    text,
+    message:
+      'Translated locally. Check technical terms and quantities against the original.' +
+      (flagged ? ' Original wording included for ' + flagged + ' items needing review.' : ''),
+  };
+}

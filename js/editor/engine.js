@@ -1,0 +1,315 @@
+// Isolated document lifetime. The original bytes stay immutable so every undo and
+// export can start from the same PDF, including pages with a non-zero crop box.
+import { init } from '../../lib/pdfium/index.browser.js';
+
+let pdf, memory, source, length, scratch, limits;
+function ensure(value, message = 'The PDF could not be processed.') {
+  if (!value) throw new Error(message);
+  return value;
+}
+function alloc(size) {
+  return ensure(memory.wasmExports.malloc(size), 'Out of memory. Try a smaller PDF.');
+}
+
+async function open(data, caps) {
+  const res = await fetch(new URL('../../lib/pdfium/pdfium.wasm', import.meta.url));
+  ensure(res.ok, 'Open Edit PDF online once to install the offline editor.');
+  pdf = await init({ wasmBinary: await res.arrayBuffer() });
+  pdf.PDFiumExt_Init();
+  memory = pdf.pdfium;
+  limits = caps;
+  length = data.byteLength;
+  source = alloc(length);
+  scratch = alloc(64);
+  memory.HEAPU8.set(new Uint8Array(data), source);
+  return documentJob((doc) => {
+    ensure(!pdf.EPDF_IsEncrypted(doc), 'Use Unlock PDF with the document password first.');
+    const total = pdf.FPDF_GetPageCount(doc);
+    ensure(
+      total > 0 && total <= limits.pages,
+      'This file is empty or exceeds the page limit for this device.'
+    );
+    return { total };
+  });
+}
+
+function documentJob(job) {
+  const doc = pdf.FPDF_LoadMemDocument(source, length, '');
+  if (!doc)
+    throw new Error(
+      pdf.FPDF_GetLastError() === 4
+        ? 'Use Unlock PDF with the document password first.'
+        : 'Cannot open the PDF. Try Repair PDF on a copy.'
+    );
+  try {
+    return job(doc);
+  } finally {
+    pdf.FPDF_CloseDocument(doc);
+  }
+}
+
+function pageJob(doc, index, job) {
+  const page = ensure(pdf.FPDF_LoadPage(doc, index), 'Unable to load this page.');
+  try {
+    return job(page);
+  } finally {
+    pdf.FPDF_ClosePage(page);
+  }
+}
+
+function geometry(page) {
+  const w = pdf.FPDF_GetPageWidthF(page),
+    h = pdf.FPDF_GetPageHeightF(page);
+  ensure(Number.isFinite(w + h) && w > 0 && h > 0, 'Invalid page size.');
+  ensure(pdf.FPDF_GetPageBoundingBox(page, scratch));
+  const [left, top, right, bottom] = new Float32Array(memory.HEAPU8.buffer, scratch, 4);
+  const rotation = pdf.FPDFPage_GetRotation(page);
+  // Displayed page coordinates (origin bottom left) -> PDF user space.
+  const matrix = [
+    [1, 0, 0, 1, left, bottom],
+    [0, 1, -1, 0, right, bottom],
+    [-1, 0, 0, -1, right, top],
+    [0, -1, 1, 0, left, top],
+  ][rotation];
+  return { w, h, matrix };
+}
+
+function point(geo, x, y) {
+  const [a, b, c, d, e, f] = geo.matrix;
+  return [a * (x - e) + b * (y - f), geo.h - c * (x - e) - d * (y - f)];
+}
+
+const codeAt = (text, i) => {
+  const cp = pdf.FPDFText_GetUnicode(text, i);
+  return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+};
+
+// Keep stable character offsets into the ORIGINAL text page, even after edits.
+// Tight ink boxes protect neighbouring columns when text is very close together.
+function readWords(page, geo) {
+  const text = pdf.FPDFText_LoadPage(page);
+  const words = [];
+  if (!text) return { words };
+  try {
+    const count = pdf.FPDFText_CountChars(text);
+    if (count > 100000) return { words, tooDense: true };
+    let previous = null,
+      word = null,
+      line = 0,
+      lastObject = null,
+      invisible = false;
+    for (let i = 0; i < count; i++) {
+      const ch = codeAt(text, i);
+      const generated = pdf.FPDFText_IsGenerated(text, i) === 1;
+      // Some embedded fonts split a Malayalam cluster across multiple text
+      // objects. A synthesized spacer following a vowel mark is not a word break.
+      if (
+        generated &&
+        ch === ' ' &&
+        word &&
+        /[\u0d3e-\u0d4d]$/.test(word.text) &&
+        i + 1 < count &&
+        /[\u0d00-\u0d7f]/.test(codeAt(text, i + 1))
+      )
+        continue;
+      if (!ch || /\s/.test(ch) || generated) {
+        if (ch === '\n' || ch === '\r') {
+          previous = null;
+          line++;
+        }
+        word = null;
+        continue;
+      }
+      // An OCR image may have an invisible copy of its words underneath.
+      // Deleting that layer would leave the visible letters in place.
+      const object = pdf.FPDFText_GetTextObject(text, i);
+      if (object !== lastObject) {
+        lastObject = object;
+        invisible = object && [3, 7].includes(pdf.FPDFTextObj_GetTextRenderMode(object));
+      }
+      if (invisible) {
+        word = null;
+        continue;
+      }
+      if (!pdf.FPDFText_GetCharBox(text, i, scratch, scratch + 8, scratch + 16, scratch + 24))
+        continue;
+      const [l, r, b, t] = new Float64Array(memory.HEAPU8.buffer, scratch, 4);
+      if (!(l < r && b < t && Number.isFinite(l + r + t + b))) continue;
+      let size = pdf.FPDFText_GetFontSize(text, i) || 12;
+      if (pdf.FPDFText_GetMatrix(text, i, scratch + 32)) {
+        const [, , c, d] = new Float32Array(memory.HEAPU8.buffer, scratch + 32, 4);
+        size *= Math.hypot(c, d) || 1;
+      }
+      const [x0, y0] = point(geo, l, t),
+        [x1, y1] = point(geo, r, b);
+      const x = Math.min(x0, x1),
+        y = Math.min(y0, y1),
+        w = Math.abs(x1 - x0),
+        h = Math.abs(y1 - y0);
+      if (x + w < 0 || y + h < 0 || x > geo.w || y > geo.h) {
+        word = null;
+        continue;
+      }
+      const gap = previous
+        ? Math.max(
+            0,
+            x - (previous.x + previous.w),
+            previous.x - (x + w),
+            y - (previous.y + previous.h),
+            previous.y - (y + h)
+          )
+        : 0;
+      const joinVowel = word && /[\u0d3e-\u0d4d]$/.test(word.text) && /[\u0d00-\u0d7f]/.test(ch);
+      if (gap > size * (joinVowel ? 1.4 : 0.23)) word = null;
+      if (gap > size * 2) {
+        line++;
+        word = null;
+      }
+      if (!word) {
+        word = { id: i, text: '', line, size, x, y, w, h, l, t, r, b };
+        words.push(word);
+      }
+      word.text += ch;
+      word.l = Math.min(l, word.l);
+      word.t = Math.max(t, word.t);
+      word.r = Math.max(r, word.r);
+      word.b = Math.min(b, word.b);
+      const right = Math.max(x + w, word.x + word.w),
+        bottom = Math.max(y + h, word.y + word.h);
+      word.x = Math.min(x, word.x);
+      word.y = Math.min(y, word.y);
+      word.w = right - word.x;
+      word.h = bottom - word.y;
+      previous = { x, y, w, h };
+    }
+    return { words };
+  } finally {
+    pdf.FPDFText_ClosePage(text);
+  }
+}
+
+const removalError =
+  'The selected text overlaps other content or is inside a grouped PDF object. Try a smaller selection. This edit was not applied.';
+function removeWords(page, words, ids, geo) {
+  if (!ids.length) return;
+  const chosen = new Set(ids);
+  const remove = words.filter((w) => chosen.has(w.id));
+  ensure(remove.length === chosen.size, removalError);
+  // Remove the selected text operators, with no cover rectangle. A shaped
+  // Malayalam cluster may have a wider advance than its reported ink bounds.
+  for (const { l, t, r, b, text, size } of remove) {
+    let right = r;
+    if (/[\u0d00-\u0d7f]/.test(text)) {
+      right += size * 0.4;
+      for (const other of words) {
+        if (other.l > r && other.t > b && other.b < t)
+          right = Math.min(right, Math.max(r, other.l - 0.4));
+      }
+    }
+    new Float32Array(memory.HEAPU8.buffer, scratch, 4).set([l, t, right, b]);
+    ensure(pdf.EPDFText_RedactInRect(page, scratch, false, false), removalError);
+  }
+  ensure(pdf.FPDFPage_GenerateContent(page), removalError);
+  // Refuse an edit if the removed characters differ from the intended selection.
+  const remaining = words
+    .filter((w) => !chosen.has(w.id))
+    .map((w) => w.text)
+    .join('');
+  const after = readWords(page, geo)
+    .words.map((w) => w.text)
+    .join('');
+  // PDFium can reorder runs in rotated pages. Count the actual glyphs there.
+  ensure(
+    after === remaining || [...after].sort().join('') === [...remaining].sort().join(''),
+    removalError
+  );
+}
+
+function render({ index, deleted, scale }) {
+  return documentJob((doc) =>
+    pageJob(doc, index, (page) => {
+      const geo = geometry(page);
+      const { words, tooDense } = readWords(page, geo);
+      removeWords(page, words, deleted, geo);
+      const zoom = Math.min(
+        scale,
+        limits.side / Math.max(geo.w, geo.h),
+        Math.sqrt(limits.pixels / (geo.w * geo.h))
+      );
+      const width = Math.max(1, Math.floor(geo.w * zoom)),
+        height = Math.max(1, Math.floor(geo.h * zoom));
+      const bitmap = ensure(
+        pdf.FPDFBitmap_Create(width, height, 0),
+        'Cannot allocate a preview. Reduce the zoom.'
+      );
+      try {
+        pdf.FPDFBitmap_FillRect(bitmap, 0, 0, width, height, 0xffffffff);
+        // FPDF_ANNOT | FPDF_REVERSE_BYTE_ORDER to obtain browser RGBA pixels.
+        pdf.FPDF_RenderPageBitmap(bitmap, page, 0, 0, width, height, 0, 17);
+        const p = pdf.FPDFBitmap_GetBuffer(bitmap);
+        const pixels = memory.HEAPU8.slice(p, p + 4 * width * height).buffer;
+        return {
+          geo,
+          width,
+          height,
+          pixels,
+          tooDense,
+          words: words.map(({ id, text, x, y, w, h, size, line }) => ({
+            id,
+            text,
+            x,
+            y,
+            w,
+            h,
+            size,
+            line,
+          })),
+        };
+      } finally {
+        pdf.FPDFBitmap_Destroy(bitmap);
+      }
+    })
+  );
+}
+
+function save(changes) {
+  return documentJob((doc) => {
+    for (const { index, deleted } of changes) {
+      pageJob(doc, index, (page) => {
+        const geo = geometry(page);
+        removeWords(page, readWords(page, geo).words, deleted, geo);
+      });
+    }
+    const writer = ensure(pdf.PDFiumExt_OpenFileWriter());
+    try {
+      // Non-incremental save, so an older revision is not appended to the new copy.
+      ensure(pdf.FPDF_SaveAsCopy(doc, writer, 2), 'Could not write the edited PDF.');
+      const size = ensure(pdf.PDFiumExt_GetFileWriterSize(writer)),
+        ptr = alloc(size);
+      try {
+        ensure(pdf.PDFiumExt_GetFileWriterData(writer, ptr, size));
+        return { file: memory.HEAPU8.slice(ptr, ptr + size).buffer };
+      } finally {
+        memory.wasmExports.free(ptr);
+      }
+    } finally {
+      pdf.PDFiumExt_CloseFileWriter(writer);
+    }
+  });
+}
+
+self.onmessage = async ({ data }) => {
+  const { id, type } = data;
+  try {
+    const result =
+      type === 'open'
+        ? await open(data.file, data.limits)
+        : type === 'render'
+          ? render(data)
+          : save(data.changes);
+    const transfer = result.file || result.pixels;
+    self.postMessage({ id, result }, transfer ? [transfer] : []);
+  } catch (err) {
+    self.postMessage({ id, error: err.message || 'Editing failed on this page.' });
+  }
+};

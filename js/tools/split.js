@@ -11,6 +11,9 @@ import {
   tick,
 } from '../core.js';
 import { choose, pages } from '../fields.js';
+export const note =
+  'Preview your pages. Select pages for a single PDF, separate PDFs, or custom groups.';
+export const mount = async (ctx) => (await import('../pages/board.js')).mountBoard(ctx, 'split', run);
 export const fields = [
   choose('mode', 'Output', {
     each: 'One file per page (ZIP)',

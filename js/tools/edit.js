@@ -1,13 +1,778 @@
-import { applyInk } from '../ink.js';
-import { field, choose, number } from '../fields.js';
-export const fields = [
-  choose('mode', 'Action', { text: 'Add text', draw: 'Draw', highlight: 'Highlight' }),
-  field('text', 'Text to place', 'textarea', '', { placeholder: 'Enter your text' }),
-  number('size', 'Text size (pt)', 16, 5, 150),
-  number('weight', 'Pen width (pt)', 2, 1, 45),
-  field('color', 'Ink color', 'color', '#212a45'),
-];
+import { $, $$, clamp, mobile, sizeOf, errorText, download, release } from '../core.js';
+import { state, chooseFiles, notice, showOutput } from '../ui.js';
+import { loadStyles, connect } from '../editor/client.js';
+import { markup } from '../editor/toolbar.js';
+import {
+  bounds,
+  placed,
+  shape,
+  paint,
+  hit,
+  label,
+  resize,
+  inside,
+  intersects,
+  isLine,
+  exportPdf,
+} from '../editor/objects.js';
+
 export const note =
-  'Tap to place new text. Drag for ink or a yellow highlight. Existing PDF text remains in place.';
-export const brush = (o) => ({ ...o, size: o.mode === 'draw' ? o.weight : o.size });
-export const run = (job) => applyInk(job, 'edited');
+  'Select and delete existing words, add text or whiteout, and move or resize shapes. Your PDF stays on this device.';
+
+const hints = {
+  select:
+    'Click a word or drag over several words to edit or delete them. Drag added objects to move them.',
+  original:
+    'Click a word, double-click a line, or drag over text. Choose Edit text or Delete Selected.',
+  ellipse: 'Drag to draw an ellipse. Hold Shift for a circle. Use the handles to resize it.',
+  rectangle: 'Drag to draw a rectangle. Hold Shift for a square.',
+  arrow: 'Drag from the tail to the arrowhead.',
+  line: 'Drag between the two endpoints.',
+  text: 'Tap the page where you want to place new text.',
+  whiteout: 'Drag to cover an area in white. The original text remains searchable.',
+  highlight: 'Drag a translucent color over part of the page.',
+  pan: 'Drag to scroll. Switch back to Select / Move to edit.',
+};
+const initial = { color: '#d0192b', weight: 2, transparent: true };
+const plainText = { color: '#15171f', size: 14, face: 'Helvetica', bold: false, transparent: true };
+const defaultStyle = { text: plainText, highlight: { color: '#ffdf1b' } };
+const names = {
+  text: 'Text',
+  rectangle: 'Rectangle',
+  ellipse: 'Ellipse',
+  line: 'Line',
+  arrow: 'Arrow',
+  highlight: 'Highlight',
+  whiteout: 'Whiteout',
+};
+
+export async function mount({ root, file, signal, add, reload, go }) {
+  await loadStyles();
+  if (signal.aborted) return;
+  root.innerHTML = markup(file);
+  const el = (s) => $(s, root),
+    act = (id) => el('[data-act="' + id + '"]');
+  const paper = el('.ed-paper'),
+    view = el('.ed-view'),
+    base = el('.ed-base'),
+    layer = el('.ed-layer'),
+    frame = el('.ed-frame');
+  const dialog = el('.ed-popup'),
+    content = el('#ed-content'),
+    help = el('#ed-help');
+  const request = connect(signal);
+  const pages = new Map(),
+    undo = [],
+    redo = [];
+  let index = 0,
+    total = 0,
+    geo,
+    words = [],
+    unavailable = false,
+    zoom = 1,
+    scale = 1;
+  let selected = -1,
+    selectedWords = [],
+    mode = 'select',
+    drag = null,
+    highlight = null;
+  let busy = true,
+    serial = 0,
+    current = 0,
+    saved = 0,
+    dialogTarget;
+  const styles = { ...defaultStyle };
+  const page = () => pages.get(index);
+  const picked = () => page()?.objects[selected];
+  const dirty = () => current !== saved;
+  const okToClose = () => !dirty() || confirm('Discard unsaved PDF edits?');
+  const activeStyle = (kind) => styles[kind] || initial;
+  const status = (s, warn = false) => {
+    help.textContent = s;
+    help.dataset.warning = String(warn);
+  };
+  const clearSelection = () => {
+    selected = -1;
+    selectedWords = [];
+    highlight = null;
+  };
+  function hint() {
+    if (selectedWords.length)
+      return 'Use Edit text to replace the selection, or Delete Selected to remove it. Shift-click to select more.';
+    if (picked())
+      return picked().kind === 'whiteout'
+        ? hints.whiteout
+        : 'Drag to move. Pull a handle to resize. Press Delete to remove the selection.';
+    if (['select', 'original'].includes(mode) && !words.length) {
+      if (unavailable)
+        return 'This page is too dense for word selection. You can still add text and shapes.';
+      if (page()?.deleted.length)
+        return 'All selectable words on this page have been removed. Undo restores the last edit.';
+      return 'No selectable text on this page. For a scan, Whiteout can cover pixels. Use Redact PDF for permanent removal.';
+    }
+    return hints[mode];
+  }
+  function sync() {
+    if (signal.aborted) return;
+    const obj = picked(),
+      n = selectedWords.length;
+    const type = obj?.kind || mode,
+      style = obj || activeStyle(type);
+    const available = !!geo && !busy;
+    for (const b of $$('button', root)) b.disabled = !available;
+    act('clear').disabled = act('import').disabled = busy;
+    act('undo').disabled = !available || !undo.length;
+    act('redo').disabled = !available || !redo.length;
+    act('delete').disabled = !available || (!obj && !n);
+    act('change').hidden = !n && obj?.kind !== 'text';
+    act('prev').disabled = !available || index <= 0;
+    act('next').disabled = !available || index + 1 >= total;
+    act('minus').disabled = !available || zoom <= 0.5;
+    act('plus').disabled = !available || zoom >= 4;
+    act('fit').textContent = Math.round(zoom * 100) + '%';
+    el('#ed-page').max = total;
+    el('#ed-page').value = index + 1;
+    el('#ed-total').textContent = '/ ' + total;
+    el('#ed-state').textContent = dirty()
+      ? 'Unsaved changes'
+      : saved
+        ? 'Saved copy'
+        : sizeOf(file.size);
+    const title = el('#ed-selection');
+    title.textContent = n
+      ? n + (n === 1 ? ' word' : ' words')
+      : obj
+        ? names[type]
+        : type === 'select'
+          ? 'Page preview'
+          : type === 'original'
+            ? 'Select existing text'
+            : '';
+    for (const b of $$('button[data-mode]', root))
+      b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+    paper.dataset.mode = mode;
+    el('.ed-settings').dataset.kind = type;
+    el('.ed-settings').classList.toggle('has-object', !!obj);
+    for (const [key, value, show] of [
+      [
+        'color',
+        style.color,
+        ['text', 'rectangle', 'ellipse', 'line', 'arrow', 'highlight'].includes(type),
+      ],
+      ['width', style.weight, ['rectangle', 'ellipse', 'line', 'arrow'].includes(type)],
+      ['size', style.size, type === 'text'],
+      ['fill', style.transparent, ['rectangle', 'ellipse', 'text'].includes(type)],
+    ]) {
+      const input = el('#ed-' + key);
+      input.closest('label').hidden = !show;
+      if (show) {
+        if (key === 'fill') input.checked = value;
+        else input.value = value;
+      }
+    }
+    for (const input of $$('.ed-controls input', root)) input.disabled = !available;
+    el('.ed').setAttribute('aria-busy', String(busy));
+    if (available) status(hint());
+  }
+  function box(c, o, fill, line) {
+    const gap = 1 / scale;
+    c.fillStyle = fill;
+    c.fillRect(o.x - gap, o.y - gap, o.w + 2 * gap, o.h + 2 * gap);
+    if (line) {
+      c.strokeStyle = line;
+      c.lineWidth = 1 / scale;
+      c.strokeRect(o.x - gap, o.y - gap, o.w + 2 * gap, o.h + 2 * gap);
+    }
+  }
+  function refresh() {
+    if (!geo || signal.aborted) return;
+    const c = layer.getContext('2d');
+    c.setTransform(layer.width / geo.w, 0, 0, layer.height / geo.h, 0, 0);
+    c.clearRect(0, 0, geo.w, geo.h);
+    const move = drag?.action === 'move' || drag?.action === 'resize';
+    page().objects.forEach((o, i) => paint(c, move && i === selected ? drag.preview : o));
+    if (drag?.action === 'create' && drag.preview) paint(c, drag.preview);
+    if (highlight) box(c, highlight, '#5472ff24', '#536ddeb0');
+    for (const item of selectedWords) box(c, item, '#437bff52', '#2a64cfac');
+    if (drag?.action === 'marquee' && drag.preview) box(c, drag.preview, '#4880ed20', '#3578ce');
+    const o = move ? drag.preview : picked();
+    frame.hidden = !o;
+    if (o) {
+      const min = mobile ? 36 : 28;
+      const gapX = Math.max(isLine(o) ? 4 : 0, (min - o.w * scale) / 2);
+      const gapY = Math.max(isLine(o) ? 4 : 0, (min - o.h * scale) / 2);
+      frame.style.left = o.x * scale - gapX + 'px';
+      frame.style.top = o.y * scale - gapY + 'px';
+      frame.style.width = o.w * scale + 2 * gapX + 'px';
+      frame.style.height = o.h * scale + 2 * gapY + 'px';
+      frame.classList.toggle('ed-short', o.h * scale < 40);
+      frame.classList.toggle('ed-narrow', o.w * scale < 40);
+    }
+  }
+
+  function layout() {
+    if (!geo || signal.aborted) return;
+    const pad = parseFloat(getComputedStyle(el('.ed-pad')).paddingLeft);
+    const fit = Math.max(1, view.clientWidth - 2 * pad) / geo.w;
+    scale = Math.min(fit, Math.max(1.38, Math.min(2.5, 600 / geo.w))) * zoom;
+    paper.style.width = geo.w * scale + 'px';
+    paper.style.height = geo.h * scale + 'px';
+    refresh();
+  }
+  const observer = new ResizeObserver(layout);
+  observer.observe(view);
+  signal.addEventListener(
+    'abort',
+    () => {
+      observer.disconnect();
+      release(base);
+      release(layer);
+      pages.clear();
+      undo.length = redo.length = 0;
+    },
+    { once: true }
+  );
+
+  async function render(target, candidate, newZoom = zoom) {
+    const result = await request('render', {
+      index: target,
+      deleted: candidate?.deleted || [],
+      scale: Math.min(4, (mobile ? 1.7 : 2.1) * newZoom),
+    });
+    signal.throwIfAborted();
+    const switched = target !== index,
+      ratio = newZoom / zoom;
+    const centerX = view.scrollLeft + view.clientWidth / 2,
+      centerY = view.scrollTop + view.clientHeight / 2;
+    const oldLeft = paper.offsetLeft;
+    const { width, height, pixels } = result;
+    base.width = layer.width = width;
+    base.height = layer.height = height;
+    base
+      .getContext('2d', { alpha: false })
+      .putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0);
+    geo = result.geo;
+    index = target;
+    zoom = newZoom;
+    const model = candidate || { objects: [], deleted: [], geo };
+    pages.set(index, model);
+    const removed = new Set(model.deleted);
+    words = result.words.filter((w) => !removed.has(w.id));
+    unavailable = !!result.tooDense;
+    highlight = null;
+    paper.hidden = false;
+    if (switched) clearSelection();
+    layout();
+    if (switched) {
+      view.scrollTo(0, 0);
+    } else if (ratio !== 1) {
+      view.scrollLeft = (centerX - oldLeft) * ratio + paper.offsetLeft - view.clientWidth / 2;
+      view.scrollTop = centerY * ratio - view.clientHeight / 2;
+    }
+  }
+
+  // Apply removals before committing a history entry. If a page cannot be
+  // rewritten safely the prior preview, history and document remain available.
+  async function run(message, work) {
+    if (busy || signal.aborted) return;
+    busy = true;
+    sync();
+    status(message);
+    let error;
+    try {
+      await work();
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      busy = false;
+      if (!signal.aborted) {
+        refresh();
+        sync();
+        if (error) {
+          status(error, true);
+          notice(error);
+        }
+      }
+    }
+  }
+  function navigate(target, newZoom = zoom) {
+    if (drag || !geo || busy) return;
+    const next = clamp(Math.round(target) || 0, 0, total - 1);
+    if (next === index && zoom === newZoom) {
+      sync();
+      return;
+    }
+    run('Loading page…', () => render(next, pages.get(next), clamp(newZoom, 0.5, 4)));
+  }
+  function clearResult() {
+    state.output = null;
+    el('#result').replaceChildren();
+  }
+  function apply(next, focus = -1) {
+    const before = page(),
+      entry = { index, before, after: next, old: current, revision: ++serial };
+    function commit() {
+      pages.set(index, next);
+      undo.push(entry);
+      if (undo.length > 100) undo.shift();
+      redo.length = 0;
+      current = entry.revision;
+      clearSelection();
+      selected = focus;
+      mode = 'select';
+      paper.style.cursor = '';
+      clearResult();
+      sync();
+      refresh();
+    }
+    if (before.deleted === next.deleted) commit();
+    else
+      run('Updating PDF text…', async () => {
+        await render(index, next);
+        commit();
+      });
+  }
+  function history(back) {
+    const from = back ? undo : redo,
+      to = back ? redo : undo;
+    const entry = from.at(-1);
+    if (!entry || drag || busy) return;
+    const next = back ? entry.before : entry.after;
+    const commit = () => {
+      pages.set(index, next);
+      to.push(from.pop());
+      current = back ? entry.old : entry.revision;
+      mode = 'select';
+      clearSelection();
+      clearResult();
+      sync();
+      refresh();
+    };
+    if (entry.index === index && page().deleted === next.deleted) commit();
+    else
+      run('Restoring page…', async () => {
+        await render(entry.index, next);
+        commit();
+      });
+  }
+  function updateObject(o) {
+    const objects = page().objects.slice();
+    const i = selected < 0 ? objects.length : selected;
+    objects[i] = o;
+    apply({ ...page(), objects }, i);
+  }
+  function remove() {
+    if (busy || drag) return;
+    if (selectedWords.length) {
+      apply({ ...page(), deleted: [...page().deleted, ...selectedWords.map((w) => w.id)] });
+    } else if (picked()) {
+      apply({ ...page(), objects: page().objects.filter((_, i) => i !== selected) });
+    }
+  }
+  function save() {
+    if (!geo || drag) return;
+    run('Saving a PDF copy on this device…', async () => {
+      const out = await exportPdf(file, pages, request, signal);
+      signal.throwIfAborted();
+      state.output = out;
+      saved = current;
+      showOutput(el('#result'), out, go);
+      download(out);
+      notice('Saved ' + out.name);
+    });
+  }
+
+  function switchMode(value) {
+    if (busy || drag || !geo) return;
+    mode = value;
+    clearSelection();
+    paper.style.cursor = '';
+    sync();
+    refresh();
+  }
+  function changeStyle(key, value) {
+    if (busy || drag || !geo) return;
+    const obj = picked(),
+      kind = obj?.kind || mode;
+    styles[kind] = { ...activeStyle(kind), [key]: value };
+    if (obj) {
+      const next = { ...obj, [key]: value };
+      updateObject(key === 'size' ? label(next, geo) : next);
+    }
+  }
+  el('#ed-width').onchange = (e) => changeStyle('weight', clamp(+e.target.value || 2, 0.5, 32));
+  el('#ed-color').onchange = (e) => changeStyle('color', e.target.value);
+  el('#ed-size').onchange = (e) => changeStyle('size', clamp(+e.target.value || 14, 4, 240));
+  el('#ed-fill').onchange = (e) => changeStyle('transparent', e.target.checked);
+
+  function textDialog(point) {
+    if (drag || busy || !geo) return;
+    const original = selectedWords.length > 0,
+      obj = picked();
+    if (!point && !original && obj?.kind !== 'text') return;
+    const first = selectedWords[0];
+    const source = original
+      ? { ...plainText, size: clamp(Math.round(first.size), 4, 240) }
+      : obj || styles.text;
+    const target = point || obj || first;
+    dialogTarget = { x: target.x, y: target.y };
+    if (original) dialogTarget.y = Math.max(0, first.y - 0.24 * source.size);
+    el('#ed-title').textContent = original ? 'Replace PDF text' : obj ? 'Edit text' : 'Add text';
+    content.value = original
+      ? selectedWords
+          .map((w, i) => (i && selectedWords[i - 1].line !== w.line ? '\n' : i ? ' ' : '') + w.text)
+          .join('')
+      : obj?.text || '';
+    el('#ed-font').value = source.face;
+    el('#ed-fontsize').value = source.size;
+    el('#ed-bold').checked = source.bold;
+    el('#ed-ink').value = source.color;
+    el('#ed-transparent').checked = source.transparent;
+    el('#ed-dialog-hint').textContent = original
+      ? 'The selected words will be removed. Move and resize the replacement to align it. The original font may differ.'
+      : 'Use Enter for a new line. Drag the text after applying it to position it.';
+    dialog.showModal();
+    content.focus();
+    content.select();
+  }
+  el('#ed-popup-alpha').onchange = (e) => dialog.classList.toggle('see-through', e.target.checked);
+  el('form').onsubmit = async (e) => {
+    e.preventDefault();
+    const text = content.value.replace(/\t/g, '    ').replace(/\r/g, '');
+    if (!text.trim()) {
+      content.focus();
+      return;
+    }
+    const options = {
+      face: el('#ed-font').value,
+      size: clamp(+el('#ed-fontsize').value, 4, 240),
+      bold: el('#ed-bold').checked,
+      color: el('#ed-ink').value,
+      transparent: el('#ed-transparent').checked,
+    };
+    styles.text = options;
+    if (/[\u0d00-\u0d7f]/.test(text)) {
+      try {
+        await document.fonts.load('16px "Studio Malayalam"', text);
+      } catch {
+        /* system fallback */
+      }
+    }
+    if (signal.aborted || !dialog.open) return;
+    const o = label({ ...options, ...dialogTarget, kind: 'text', text }, geo);
+    dialog.close();
+    if (selectedWords.length) {
+      apply(
+        {
+          ...page(),
+          objects: [...page().objects, o],
+          deleted: [...page().deleted, ...selectedWords.map((w) => w.id)],
+        },
+        page().objects.length
+      );
+    } else updateObject(o);
+  };
+  act('change').onclick = () => textDialog();
+  act('cancel').onclick = () => dialog.close();
+
+  function coords(e) {
+    const r = paper.getBoundingClientRect();
+    return {
+      x: clamp(((e.clientX - r.left) * geo.w) / r.width, 0, geo.w),
+      y: clamp(((e.clientY - r.top) * geo.h) / r.height, 0, geo.h),
+    };
+  }
+  function wordAt(p) {
+    return words.find((w) => inside(w, p)) || words.find((w) => inside(w, p, Math.min(5, 3 / scale)));
+  }
+  function objectAt(p) {
+    const objects = page().objects;
+    for (let n = objects.length - 1; n >= 0; n--) if (hit(objects[n], p, 4 / scale)) return n;
+    return -1;
+  }
+  function hover(e) {
+    if (mode !== 'select' && mode !== 'original') return;
+    const p = coords(e);
+    const obj = mode === 'select' && objectAt(p) >= 0;
+    const near = obj ? null : wordAt(p);
+    if (highlight !== near) {
+      highlight = near;
+      refresh();
+    }
+    paper.style.cursor = obj ? 'move' : near || mode === 'original' ? 'text' : 'default';
+  }
+  function marquee(p, gesture) {
+    const area = bounds(gesture.start, p);
+    gesture.preview = gesture.moved ? area : null;
+    const under = wordAt(p);
+    let selection = gesture.moved ? words.filter((w) => intersects(w, area)) : under ? [under] : [];
+    if (gesture.additive) {
+      const prior = new Set(gesture.previous);
+      for (const w of selection)
+        if (prior.has(w)) prior.delete(w);
+        else prior.add(w);
+      selection = words.filter((w) => prior.has(w));
+    }
+    selectedWords = selection;
+  }
+  paper.onpointerdown = (e) => {
+    if (!geo || busy || drag || !e.isPrimary || e.button !== 0) return;
+    if (mode === 'pan' && e.pointerType === 'touch') return;
+    e.preventDefault();
+    view.focus({ preventScroll: true });
+    paper.setPointerCapture(e.pointerId);
+    const p = coords(e);
+    drag = {
+      id: e.pointerId,
+      start: p,
+      previous: selectedWords,
+      previousIndex: selected,
+      additive: e.shiftKey || e.ctrlKey || e.metaKey,
+    };
+    highlight = null;
+    if (mode === 'pan') {
+      Object.assign(drag, {
+        action: 'pan',
+        x: e.clientX + view.scrollLeft,
+        y: e.clientY + view.scrollTop,
+      });
+      return;
+    }
+    const grip = e.target.dataset.grip;
+    if (mode === 'select' || mode === 'original') {
+      selected = mode === 'select' ? (e.target.closest('.ed-frame') ? selected : objectAt(p)) : -1;
+      selectedWords = [];
+      if (selected >= 0) {
+        Object.assign(drag, {
+          action: grip ? 'resize' : 'move',
+          grip,
+          original: picked(),
+          preview: picked(),
+        });
+      } else {
+        drag.action = 'marquee';
+        marquee(p, drag);
+      }
+    } else if (mode === 'text') {
+      drag.action = 'text';
+    } else {
+      drag.action = 'create';
+    }
+    refresh();
+  };
+  function progress(e) {
+    if (!geo || busy) return;
+    if (!drag) {
+      if (e.pointerType === 'mouse') hover(e);
+      return;
+    }
+    if (e.pointerId !== drag.id) return;
+    if (drag.action === 'pan') {
+      view.scrollLeft = drag.x - e.clientX;
+      view.scrollTop = drag.y - e.clientY;
+      return;
+    }
+    const p = coords(e),
+      s = drag.start,
+      dx = p.x - s.x,
+      dy = p.y - s.y;
+    if (Math.hypot(dx, dy) * scale > 3) drag.moved = true;
+    const o = drag.original;
+    if (drag.action === 'move') {
+      drag.preview = placed({ ...o, x: o.x + dx, y: o.y + dy }, geo);
+    } else if (drag.action === 'resize') {
+      drag.preview = resize(
+        o,
+        drag.grip,
+        {
+          x: (drag.grip.includes('w') ? o.x : o.x + o.w) + dx,
+          y: (drag.grip.includes('n') ? o.y : o.y + o.h) + dy,
+        },
+        geo,
+        5 / scale
+      );
+    } else if (drag.action === 'create') {
+      if (e.shiftKey && (mode === 'ellipse' || mode === 'rectangle')) {
+        const side = Math.min(Math.abs(dx), Math.abs(dy));
+        p.x = s.x + Math.sign(dx) * side;
+        p.y = s.y + Math.sign(dy) * side;
+      }
+      drag.preview = shape(mode, s, p, activeStyle(mode));
+    } else if (drag.action === 'marquee') marquee(p, drag);
+    refresh();
+  }
+  paper.onpointermove = progress;
+  paper.onpointerup = (e) => {
+    if (!drag || drag.id !== e.pointerId) return;
+    progress(e);
+    const done = drag;
+    drag = null;
+    if (paper.hasPointerCapture(e.pointerId)) paper.releasePointerCapture(e.pointerId);
+    const o = done.preview;
+    if (done.action === 'text') {
+      textDialog(done.start);
+      return;
+    }
+    if (done.action === 'create') {
+      if (done.moved && (isLine(o) || Math.min(o.w, o.h) * scale >= 3)) updateObject(o);
+      else {
+        sync();
+        refresh();
+        status('Drag across the page to set the size.');
+      }
+    } else if (['move', 'resize'].includes(done.action) && done.moved) updateObject(o);
+    else {
+      sync();
+      refresh();
+    }
+  };
+  function cancelDrag(e) {
+    if (!drag || (e && e.pointerId !== drag.id)) return;
+    const old = drag;
+    drag = null;
+    selectedWords = old.previous;
+    selected = old.previousIndex;
+    if (paper.hasPointerCapture(old.id)) paper.releasePointerCapture(old.id);
+    sync();
+    refresh();
+  }
+  paper.onpointercancel = paper.onlostpointercapture = cancelDrag;
+  paper.onpointerleave = () => {
+    if (!drag && highlight) {
+      highlight = null;
+      refresh();
+    }
+  };
+  paper.ondblclick = (e) => {
+    if (!geo || busy || drag || !['select', 'original'].includes(mode)) return;
+    if (picked()?.kind === 'text') {
+      textDialog();
+      return;
+    }
+    if (picked()) return;
+    const word = wordAt(coords(e));
+    if (word) {
+      selectedWords = words.filter((w) => w.line === word.line);
+      sync();
+      refresh();
+    }
+  };
+
+  for (const b of $$('button[data-mode]', root))
+    b.onclick = () =>
+      switchMode(b.dataset.mode === 'pan' && mode === 'pan' ? 'select' : b.dataset.mode);
+  act('save').onclick = save;
+  act('delete').onclick = remove;
+  act('undo').onclick = () => history(true);
+  act('redo').onclick = () => history(false);
+  act('next').onclick = () => navigate(index + 1);
+  act('prev').onclick = () => navigate(index - 1);
+  act('minus').onclick = () => navigate(index, zoom - 0.25);
+  act('plus').onclick = () => navigate(index, zoom + 0.25);
+  act('fit').onclick = () => navigate(index, 1);
+  el('#ed-page').onchange = (e) => navigate(+e.target.value - 1);
+  el('#ed-page').onkeydown = (e) => {
+    if (e.key === 'Enter') e.target.blur();
+  };
+  const replace = (files) => {
+    if (!busy && okToClose()) add(files);
+  };
+  state.drop = replace;
+  act('import').onclick = () => chooseFiles('.pdf', false, replace);
+  act('clear').onclick = () => {
+    if (!busy && okToClose()) {
+      state.files = [];
+      state.output = null;
+      reload();
+    }
+  };
+  window.addEventListener(
+    'beforeunload',
+    (e) => {
+      if (dirty()) {
+        e.preventDefault();
+        e.returnValue = true;
+      }
+    },
+    { signal }
+  );
+  document.addEventListener(
+    'click',
+    (e) => {
+      const a = e.target.closest('a[href^="#"]');
+      if (a && a.hash !== location.hash && a.hash !== '#main' && !okToClose()) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    },
+    { capture: true, signal }
+  );
+  $('#tool-select').addEventListener(
+    'change',
+    (e) => {
+      if (!okToClose()) {
+        e.target.value = 'edit';
+        e.stopImmediatePropagation();
+      }
+    },
+    { capture: true, signal }
+  );
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (
+        !geo ||
+        busy ||
+        document.querySelector('dialog[open]') ||
+        e.target.matches('input,textarea,select,[contenteditable]')
+      )
+        return;
+      const key = e.key.toLowerCase(),
+        ctrl = e.ctrlKey || e.metaKey;
+      if (key === 'escape') {
+        cancelDrag();
+        switchMode('select');
+        return;
+      }
+      if (drag) return;
+      if (ctrl && key === 'z') history(!e.shiftKey);
+      else if (ctrl && key === 'y') history(false);
+      else if (ctrl && key === 's') save();
+      else if (ctrl && key === 'a' && mode === 'original') {
+        selectedWords = words.slice();
+        sync();
+        refresh();
+      } else if (key === 'delete' || key === 'backspace') remove();
+      else if (
+        key === 'enter' &&
+        !e.target.closest('button') &&
+        (selectedWords.length || picked()?.kind === 'text')
+      )
+        textDialog();
+      else if (key.startsWith('arrow') && picked()) {
+        const o = picked(),
+          delta = e.shiftKey ? 10 : 1;
+        updateObject(
+          placed(
+            {
+              ...o,
+              x: o.x + (key === 'arrowleft' ? -delta : key === 'arrowright' ? delta : 0),
+              y: o.y + (key === 'arrowup' ? -delta : key === 'arrowdown' ? delta : 0),
+            },
+            geo
+          )
+        );
+      } else return;
+      e.preventDefault();
+    },
+    { signal }
+  );
+
+  busy = false;
+  await run('Opening PDF locally…', async () => {
+    const result = await request('open', { file: await file.arrayBuffer() });
+    total = result.total;
+    await render(0);
+    if (innerWidth <= 800 || innerHeight < 850) el('.ed').scrollIntoView({ block: 'start' });
+  });
+}

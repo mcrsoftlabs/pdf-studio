@@ -1,0 +1,240 @@
+import {
+  clamp,
+  canvasFor,
+  toBlob,
+  release,
+  openPdf,
+  savePdf,
+  pdfResult,
+  rgbOf,
+  tick,
+} from '../core.js';
+
+// All object positions use points on the displayed (cropped, rotated) page.
+// A single page transform is applied at export. Only unsupported scripts need
+// a bitmap of the inserted label. The original page is never rasterized.
+const measure = document.createElement('canvas').getContext('2d');
+const faces = {
+  Helvetica: 'Arial, sans-serif',
+  Times: '"Times New Roman", serif',
+  Courier: '"Courier New", monospace',
+};
+const font = (o) =>
+  `${o.bold ? 'bold ' : ''}${o.size}px ${faces[o.face].split(',')[0]}, "Studio Malayalam", ${faces[o.face].split(',')[1]}`;
+export const isLine = (o) => o.kind === 'line' || o.kind === 'arrow';
+export const bounds = (p, q) => ({
+  x: Math.min(p.x, q.x),
+  y: Math.min(p.y, q.y),
+  w: Math.abs(p.x - q.x),
+  h: Math.abs(p.y - q.y),
+});
+export const inside = (o, p, gap = 0) =>
+  p.x >= o.x - gap && p.x <= o.x + o.w + gap && p.y >= o.y - gap && p.y <= o.y + o.h + gap;
+export const intersects = (o, box) =>
+  o.x + o.w >= box.x && o.y + o.h >= box.y && o.x <= box.x + box.w && o.y <= box.y + box.h;
+export function placed(o, geo) {
+  const factor = Math.min(1, geo.w / Math.max(0.01, o.w), geo.h / Math.max(0.01, o.h));
+  const w = o.w * factor,
+    h = o.h * factor;
+  return { ...o, x: clamp(o.x, 0, geo.w - w), y: clamp(o.y, 0, geo.h - h), w, h };
+}
+
+export function label(o, geo) {
+  measure.font = font(o);
+  const lines = o.text.split('\n');
+  const tw = Math.max(1, ...lines.map((line) => measure.measureText(line).width));
+  const spacing = o.size * 1.35,
+    th = spacing * lines.length;
+  return placed({ ...o, tw, th, w: tw, h: th, spacing }, geo);
+}
+
+export function shape(kind, p, q, options) {
+  const rect = bounds(p, q);
+  return { ...options, ...rect, kind, flipX: p.x > q.x, flipY: p.y > q.y };
+}
+
+export function resize(o, handle, p, geo, min) {
+  let x = o.x,
+    y = o.y,
+    r = o.x + o.w,
+    b = o.y + o.h;
+  if (handle.includes('w')) x = clamp(p.x, 0, r - Math.min(min, o.w));
+  if (handle.includes('n')) y = clamp(p.y, 0, b - Math.min(min, o.h));
+  if (handle.includes('e')) r = clamp(p.x, x + Math.min(min, o.w), geo.w);
+  if (handle.includes('s')) b = clamp(p.y, y + Math.min(min, o.h), geo.h);
+  return { ...o, x, y, w: r - x, h: b - y };
+}
+
+function segments(o) {
+  const a = { x: o.x + (o.flipX ? o.w : 0), y: o.y + (o.flipY ? o.h : 0) };
+  const b = { x: o.x + (o.flipX ? 0 : o.w), y: o.y + (o.flipY ? 0 : o.h) };
+  const lines = [[a, b]];
+  if (o.kind === 'arrow') {
+    const angle = Math.atan2(b.y - a.y, b.x - a.x),
+      length = Math.min(Math.hypot(o.w, o.h) * 0.47, 7 + 2 * o.weight);
+    for (const dir of [-0.48, 0.48])
+      lines.push([
+        b,
+        { x: b.x - length * Math.cos(angle + dir), y: b.y - length * Math.sin(angle + dir) },
+      ]);
+  }
+  return lines;
+}
+
+export function hit(o, p, tolerance) {
+  if (!inside(o, p, tolerance)) return false;
+  if (!isLine(o)) return true;
+  const [[a, b]] = segments(o);
+  const dx = b.x - a.x,
+    dy = b.y - a.y;
+  const t = clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+  return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy) <= tolerance + o.weight / 2;
+}
+
+function paintLabel(ctx, o) {
+  ctx.font = font(o);
+  ctx.fillStyle = o.color;
+  o.text.split('\n').forEach((s, i) => ctx.fillText(s, 0, o.size + i * o.spacing));
+}
+export function paint(ctx, o) {
+  const { kind, x, y, w, h, color, weight } = o;
+  ctx.save();
+  ctx.lineWidth = weight;
+  ctx.strokeStyle = ctx.fillStyle = color;
+  if (kind === 'text') {
+    ctx.translate(x, y);
+    ctx.scale(w / o.tw, h / o.th);
+    if (!o.transparent) {
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, o.tw, o.th);
+    }
+    paintLabel(ctx, o);
+  } else if (kind === 'whiteout' || kind === 'highlight') {
+    if (kind === 'whiteout') ctx.fillStyle = '#fff';
+    else ctx.globalAlpha = 0.34;
+    ctx.fillRect(x, y, w, h);
+  } else if (isLine(o)) {
+    ctx.beginPath();
+    for (const [a, b] of segments(o)) {
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+    }
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    if (kind === 'ellipse') ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, 2 * Math.PI);
+    else ctx.rect(x, y, w, h);
+    if (!o.transparent) ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+async function drawText(doc, page, o, y, color, fonts) {
+  const { pushGraphicsState, popGraphicsState, concatTransformationMatrix, StandardFonts } = PDFLib;
+  const family = (o.face === 'Times' ? 'TimesRoman' : o.face) + (o.bold ? 'Bold' : '');
+  if (!fonts.has(family)) fonts.set(family, await doc.embedFont(StandardFonts[family]));
+  const face = fonts.get(family);
+  if (!o.transparent)
+    page.drawRectangle({ x: o.x, y, width: o.w, height: o.h, color: rgbOf('#ffffff') });
+  let latin = true;
+  try {
+    face.encodeText(o.text.replace(/\n/g, ''));
+  } catch {
+    latin = false;
+  }
+  if (latin) {
+    const lines = o.text.split('\n');
+    const width = Math.max(0.01, ...lines.map((line) => face.widthOfTextAtSize(line, o.size)));
+    page.pushOperators(
+      pushGraphicsState(),
+      concatTransformationMatrix(o.w / width, 0, 0, o.h / o.th, o.x, y)
+    );
+    lines.forEach((line, i) => {
+      if (line)
+        page.drawText(line, {
+          x: 0,
+          y: o.th - o.size - i * o.spacing,
+          size: o.size,
+          font: face,
+          color,
+        });
+    });
+    page.pushOperators(popGraphicsState());
+  } else {
+    // Canvas text shaping supports Malayalam conjuncts and vowel signs.
+    const pad = o.size * 0.2,
+      w = o.tw + pad * 2,
+      h = o.th + pad * 2;
+    const canvas = canvasFor(w, h, Math.max(3, (3 * o.w) / o.tw, (3 * o.h) / o.th));
+    try {
+      const ctx = canvas.getContext('2d');
+      ctx.scale(canvas.width / w, canvas.height / h);
+      ctx.translate(pad, pad);
+      paintLabel(ctx, o);
+      const image = await doc.embedPng(await (await toBlob(canvas)).arrayBuffer());
+      page.drawImage(image, {
+        x: o.x - (pad * o.w) / o.tw,
+        y: y - (pad * o.h) / o.th,
+        width: (o.w * w) / o.tw,
+        height: (o.h * h) / o.th,
+      });
+    } finally {
+      release(canvas);
+    }
+  }
+}
+
+async function drawObject(doc, page, geo, o, fonts) {
+  const { x, w, h, kind } = o,
+    y = geo.h - o.y - h,
+    color = rgbOf(o.color);
+  if (kind === 'text') return drawText(doc, page, o, y, color, fonts);
+  if (kind === 'whiteout' || kind === 'highlight') {
+    const white = kind === 'whiteout';
+    page.drawRectangle({
+      x,
+      y,
+      width: w,
+      height: h,
+      color: white ? rgbOf('#ffffff') : color,
+      opacity: white ? 1 : 0.34,
+    });
+  } else if (isLine(o)) {
+    for (const [a, b] of segments(o)) {
+      page.drawLine({
+        start: { x: a.x, y: geo.h - a.y },
+        end: { x: b.x, y: geo.h - b.y },
+        color,
+        thickness: o.weight,
+      });
+    }
+  } else {
+    const style = { borderColor: color, borderWidth: o.weight, ...(o.transparent ? {} : { color }) };
+    if (kind === 'ellipse')
+      page.drawEllipse({ x: x + w / 2, y: y + h / 2, xScale: w / 2, yScale: h / 2, ...style });
+    else page.drawRectangle({ x, y, width: w, height: h, ...style });
+  }
+}
+
+export async function exportPdf(file, pages, request, signal) {
+  const edits = [...pages].map(([index, page]) => ({ index, ...page }));
+  const changes = edits
+    .filter((p) => p.deleted.length)
+    .map(({ index, deleted }) => ({ index, deleted }));
+  const source = changes.length ? (await request('save', { changes })).file : file;
+  const layers = edits.filter((p) => p.objects.length);
+  if (!layers.length) return pdfResult(file, 'edited', source);
+  const doc = await openPdf(source instanceof ArrayBuffer ? new Blob([source]) : source);
+  const fonts = new Map();
+  const { pushGraphicsState, popGraphicsState, concatTransformationMatrix } = PDFLib;
+  for (const { index, objects, geo } of layers) {
+    signal.throwIfAborted();
+    const page = doc.getPage(index);
+    page.pushOperators(pushGraphicsState(), concatTransformationMatrix(...geo.matrix));
+    for (const o of objects) await drawObject(doc, page, geo, o, fonts);
+    page.pushOperators(popGraphicsState());
+    await tick();
+  }
+  return savePdf(file, 'edited', doc);
+}

@@ -32,5 +32,39 @@
       "size": 17140755,
       "expectedSha256Hash": "4b6b7f451094aaa447d012658af158ffc708fc8842dde2f871a58404f5457fe0"
     }
+  },
+  "mlen": {
+    "vocab": {
+      "name": "./lib/translate/vocab.mlen.spm",
+      "size": 1109047,
+      "expectedSha256Hash": "c6b2150c85a18cae437d4e7245ef29d4b3629b2c611fce812d115a59c3b80efe"
+    },
+    "lex": {
+      "name": "./lib/translate/lex.50.50.mlen.s2t.bin",
+      "size": 5017972,
+      "expectedSha256Hash": "afb882ad10c9540c12fa105e1e5418a54ec8117f11c4f17d998adf1d445e308c"
+    },
+    "model": {
+      "name": "./lib/translate/model.mlen.intgemm.alphas.bin",
+      "size": 17141051,
+      "expectedSha256Hash": "5480719a5a8ac43acdf28db1c89a4d60837a475e1120ea0c4e021c4d5b7e6fd6"
+    }
+  },
+  "enml": {
+    "vocab": {
+      "name": "./lib/translate/vocab.enml.spm",
+      "size": 1109000,
+      "expectedSha256Hash": "8282614894087e4ffab325cbdb3aeeba35677f770ef8f253c189b392fe1f4d52"
+    },
+    "lex": {
+      "name": "./lib/translate/lex.50.50.enml.s2t.bin",
+      "size": 2532960,
+      "expectedSha256Hash": "4a37286742244a130548b79823c9707bc0e56f373361e2cb56402f82e862c2b0"
+    },
+    "model": {
+      "name": "./lib/translate/model.enml.intgemm.alphas.bin",
+      "size": 17141051,
+      "expectedSha256Hash": "c461749c8315f6417104cf4df32e5063e86cb101203f9629512294c1c8ab5337"
+    }
   }
 }
