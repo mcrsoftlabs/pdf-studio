@@ -20,7 +20,7 @@ const faces = {
   Courier: '"Courier New", monospace',
 };
 const font = (o) =>
-  `${o.bold ? 'bold ' : ''}${o.size}px ${faces[o.face].split(',')[0]}, "Studio Malayalam", ${faces[o.face].split(',')[1]}`;
+  `${o.italic ? 'italic ' : ''}${o.bold ? 'bold ' : ''}${o.size}px ${faces[o.face].split(',')[0]}, "Studio Malayalam", ${faces[o.face].split(',')[1]}`;
 export const isLine = (o) => o.kind === 'line' || o.kind === 'arrow';
 export const bounds = (p, q) => ({
   x: Math.min(p.x, q.x),
@@ -45,7 +45,8 @@ export function label(o, geo) {
   const tw = Math.max(1, ...lines.map((line) => measure.measureText(line).width));
   const spacing = o.size * 1.35,
     th = spacing * lines.length;
-  return placed({ ...o, tw, th, w: tw, h: th, spacing }, geo);
+  const swap = o.angle % 2 === 1;
+  return placed({ ...o, tw, th, w: swap ? th : tw, h: swap ? tw : th, spacing }, geo);
 }
 
 export function shape(kind, p, q, options) {
@@ -101,9 +102,12 @@ export function paint(ctx, o) {
   ctx.save();
   ctx.lineWidth = weight;
   ctx.strokeStyle = ctx.fillStyle = color;
-  if (kind === 'text') {
-    ctx.translate(x, y);
-    ctx.scale(w / o.tw, h / o.th);
+  if (kind === 'image') ctx.drawImage(o.asset.canvas, x, y, w, h);
+  else if (kind === 'text') {
+    const a = o.angle || 0;
+    ctx.translate(x + ([1, 2].includes(a) ? w : 0), y + ([2, 3].includes(a) ? h : 0));
+    ctx.rotate((a * Math.PI) / 2);
+    ctx.scale((a % 2 ? h : w) / o.tw, (a % 2 ? w : h) / o.th);
     if (!o.transparent) {
       ctx.fillStyle = '#fff';
       ctx.fillRect(0, 0, o.tw, o.th);
@@ -132,7 +136,10 @@ export function paint(ctx, o) {
 
 async function drawText(doc, page, o, y, color, fonts) {
   const { pushGraphicsState, popGraphicsState, concatTransformationMatrix, StandardFonts } = PDFLib;
-  const family = (o.face === 'Times' ? 'TimesRoman' : o.face) + (o.bold ? 'Bold' : '');
+  const family =
+    (o.face === 'Times' ? 'TimesRoman' : o.face) +
+    (o.bold ? 'Bold' : '') +
+    (o.italic ? (o.face === 'Times' ? 'Italic' : 'Oblique') : '');
   if (!fonts.has(family)) fonts.set(family, await doc.embedFont(StandardFonts[family]));
   const face = fonts.get(family);
   if (!o.transparent)
@@ -189,6 +196,31 @@ async function drawObject(doc, page, geo, o, fonts) {
   const { x, w, h, kind } = o,
     y = geo.h - o.y - h,
     color = rgbOf(o.color);
+  if (kind === 'image') {
+    if (!fonts.has(o.asset))
+      fonts.set(o.asset, await doc.embedPng(await (await toBlob(o.asset.canvas)).arrayBuffer()));
+    page.drawImage(fonts.get(o.asset), { x, y, width: w, height: h });
+    return;
+  }
+  if (kind === 'text' && o.angle) {
+    const matrix = [
+      null,
+      [0, -1, 1, 0, x, y + h],
+      [-1, 0, 0, -1, x + w, y + h],
+      [0, 1, -1, 0, x + w, y],
+    ][o.angle];
+    page.pushOperators(PDFLib.pushGraphicsState(), PDFLib.concatTransformationMatrix(...matrix));
+    await drawText(
+      doc,
+      page,
+      { ...o, x: 0, w: o.angle % 2 ? h : w, h: o.angle % 2 ? w : h },
+      0,
+      color,
+      fonts
+    );
+    page.pushOperators(PDFLib.popGraphicsState());
+    return;
+  }
   if (kind === 'text') return drawText(doc, page, o, y, color, fonts);
   if (kind === 'whiteout' || kind === 'highlight') {
     const white = kind === 'whiteout';
@@ -210,7 +242,11 @@ async function drawObject(doc, page, geo, o, fonts) {
       });
     }
   } else {
-    const style = { borderColor: color, borderWidth: o.weight, ...(o.transparent ? {} : { color }) };
+    const style = {
+      borderColor: color,
+      borderWidth: o.weight,
+      ...(o.transparent ? {} : { color }),
+    };
     if (kind === 'ellipse')
       page.drawEllipse({ x: x + w / 2, y: y + h / 2, xScale: w / 2, yScale: h / 2, ...style });
     else page.drawRectangle({ x, y, width: w, height: h, ...style });

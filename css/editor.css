@@ -559,3 +559,189 @@
     display: none;
   }
 }
+
+/* Advanced editing. Keep horizontal actions inside their own scroll areas. */
+.ed .ed-quick {
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+  background: var(--bg);
+}
+.ed .ed-quick button {
+  font-size: 12px;
+  min-height: 34px;
+}
+.ed .ed-quick button:first-child {
+  color: var(--link);
+}
+.ed .ed-quick #ed-font-info {
+  margin-left: auto;
+  font-weight: 600;
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  color: var(--sub);
+}
+.ed #ed-font-info:empty {
+  display: none;
+}
+.ed .ed-snap {
+  font-size: 12px;
+  padding: 0 8px;
+}
+.ed #ed-search {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 8px 16px;
+  background: var(--bg);
+}
+.ed .ed-find-row,
+.ed .ed-find-options {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.ed #ed-search .ed-find-row input {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  text-align: left;
+  padding: 7px 10px;
+  font-size: 14px;
+}
+.ed .ed-find-options {
+  grid-column: 1/-1;
+  flex-wrap: wrap;
+  gap: 6px 15px;
+  font-size: 12px;
+}
+.ed #ed-hit {
+  color: var(--link);
+  overflow-wrap: anywhere;
+}
+.ed #ed-source {
+  margin: 10px 0 0;
+  color: var(--link);
+  overflow-wrap: anywhere;
+}
+.ed #ed-source:empty {
+  display: none;
+}
+.ed #ed-image {
+  width: min(94%, 460px);
+  padding: 18px;
+}
+.ed #ed-image h2 {
+  font-size: 20px;
+}
+.ed .ed-checker {
+  background: repeating-conic-gradient(#e2e4eb 0 25%, white 0 50%) 0/18px 18px;
+  display: grid;
+  place-items: center;
+  min-height: 112px;
+  margin: 16px 0;
+  border-radius: 9px;
+  overflow: hidden;
+}
+.ed .ed-checker canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 34dvh;
+}
+.ed #ed-image p {
+  font-size: 12px;
+}
+.ed #ed-threshold-wrap {
+  display: flex;
+  margin-top: 12px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.ed #ed-image input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent);
+  padding: 0;
+}
+.ed dialog {
+  max-height: 90dvh;
+  overflow: auto;
+}
+.ed #ed-image label {
+  white-space: normal;
+}
+.ed .ed-strip label input[type='checkbox'],
+.ed #ed-search input[type='checkbox'] {
+  margin: 0;
+}
+@media (max-width: 900px) {
+  .ed #ed-search {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ed .ed-quick #ed-font-info {
+    margin-left: 0;
+  }
+}
+@media (max-width: 560px) {
+  .ed .ed-quick {
+    padding: 5px;
+    gap: 4px;
+  }
+  .ed .ed-quick button {
+    flex: 1 0 auto;
+    padding: 6px;
+    min-height: 38px;
+    font-size: 12px;
+  }
+  .ed .ed-quick :is([data-act='copy'], [data-act='paste']) span {
+    display: none;
+  }
+  .ed .ed-quick #ed-font-info {
+    flex-basis: 100%;
+    padding-left: 5px;
+  }
+  .ed #ed-search {
+    padding: 8px;
+    gap: 6px;
+  }
+  .ed #ed-search button {
+    font-size: 12px;
+    padding: 5px 6px;
+  }
+  .ed #ed-search .ed-find-row input {
+    padding: 5px;
+    font-size: 16px;
+  }
+  .ed .ed-find-options {
+    gap: 8px;
+  }
+  .ed #ed-hit {
+    flex-basis: 100%;
+  }
+  .ed .ed-popup {
+    padding: 14px;
+  }
+  .ed .ed-popup .ed-checks label {
+    white-space: normal;
+  }
+}
+
+@media (max-width: 560px) {
+  .ed .ed-quick :is([data-act='copy'], [data-act='paste']) {
+    flex: 0 0 38px;
+  }
+}
+@media (max-width: 380px) {
+  .ed .ed-quick :is([data-act='find'], [data-act='insert']) svg {
+    display: none;
+  }
+  .ed .ed-quick :is([data-act='find'], [data-act='insert']) {
+    padding: 5px;
+  }
+}
+.ed .ed-settings input[type='number'] {
+  font-variant-numeric: tabular-nums;
+}

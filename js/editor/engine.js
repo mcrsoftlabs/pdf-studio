@@ -20,7 +20,7 @@ async function open(data, caps) {
   limits = caps;
   length = data.byteLength;
   source = alloc(length);
-  scratch = alloc(64);
+  scratch = alloc(352);
   memory.HEAPU8.set(new Uint8Array(data), source);
   return documentJob((doc) => {
     ensure(!pdf.EPDF_IsEncrypted(doc), 'Use Unlock PDF with the document password first.');
@@ -84,6 +84,38 @@ const codeAt = (text, i) => {
   return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
 };
 
+// Read the original PDF font and baseline before any content is removed.
+const decoder = new TextDecoder();
+function attributes(text, i, geo, angle) {
+  const len = pdf.FPDFText_GetFontInfo(text, i, scratch + 80, 256, scratch + 64);
+  const fontName =
+    len > 1 && len <= 256
+      ? decoder
+          .decode(memory.HEAPU8.subarray(scratch + 80, scratch + 80 + len - 1))
+          .replace(/^[A-Z]{6}\+/, '')
+      : 'Unknown';
+  const flags = len && len <= 256 ? new Uint32Array(memory.HEAPU8.buffer, scratch + 64, 1)[0] : 0;
+  const bold = pdf.FPDFText_GetFontWeight(text, i) >= 600 || /bold|black|heavy/i.test(fontName);
+  const italic = !!(flags & 64) || /italic|oblique/i.test(fontName);
+  const face =
+    /courier|mono|consolas/i.test(fontName) || flags & 1
+      ? 'Courier'
+      : /times|cambria|georgia|garamond|baskerville/i.test(fontName) || flags & 2
+        ? 'Times'
+        : 'Helvetica';
+  let color = '#15171f';
+  if (pdf.FPDFText_GetFillColor(text, i, scratch, scratch + 4, scratch + 8, scratch + 12)) {
+    color =
+      '#' +
+      Array.from(new Uint32Array(memory.HEAPU8.buffer, scratch, 3), (v) =>
+        v.toString(16).padStart(2, '0')
+      ).join('');
+  }
+  let origin = null;
+  if (pdf.FPDFText_GetCharOrigin(text, i, scratch, scratch + 8))
+    origin = point(geo, ...new Float64Array(memory.HEAPU8.buffer, scratch, 2));
+  return { fontName, bold, italic, face, color, angle, origin };
+}
 // Keep stable character offsets into the ORIGINAL text page, even after edits.
 // Tight ink boxes protect neighbouring columns when text is very close together.
 function readWords(page, geo) {
@@ -135,9 +167,11 @@ function readWords(page, geo) {
         continue;
       const [l, r, b, t] = new Float64Array(memory.HEAPU8.buffer, scratch, 4);
       if (!(l < r && b < t && Number.isFinite(l + r + t + b))) continue;
+      let theta = 0;
       let size = pdf.FPDFText_GetFontSize(text, i) || 12;
       if (pdf.FPDFText_GetMatrix(text, i, scratch + 32)) {
-        const [, , c, d] = new Float32Array(memory.HEAPU8.buffer, scratch + 32, 4);
+        const [a, b, c, d] = new Float32Array(memory.HEAPU8.buffer, scratch + 32, 4);
+        theta = Math.atan2(geo.matrix[1], geo.matrix[0]) - Math.atan2(b, a);
         size *= Math.hypot(c, d) || 1;
       }
       const [x0, y0] = point(geo, l, t),
@@ -166,7 +200,21 @@ function readWords(page, geo) {
         word = null;
       }
       if (!word) {
-        word = { id: i, text: '', line, size, x, y, w, h, l, t, r, b };
+        word = {
+          id: i,
+          text: '',
+          line,
+          size,
+          x,
+          y,
+          w,
+          h,
+          l,
+          t,
+          r,
+          b,
+          ...attributes(text, i, geo, ((Math.round((theta * 2) / Math.PI) % 4) + 4) % 4),
+        };
         words.push(word);
       }
       word.text += ch;
@@ -254,16 +302,7 @@ function render({ index, deleted, scale }) {
           height,
           pixels,
           tooDense,
-          words: words.map(({ id, text, x, y, w, h, size, line }) => ({
-            id,
-            text,
-            x,
-            y,
-            w,
-            h,
-            size,
-            line,
-          })),
+          words: words.map(({ l, t, r, b, ...word }) => word),
         };
       } finally {
         pdf.FPDFBitmap_Destroy(bitmap);
@@ -272,6 +311,21 @@ function render({ index, deleted, scale }) {
   );
 }
 
+// Inspect a single page without allocating a bitmap. Validate replacements
+// against a temporary page so a failed batch never leaves partial edits.
+function inspect({ index, deleted, validate }) {
+  return documentJob((doc) =>
+    pageJob(doc, index, (page) => {
+      const geo = geometry(page),
+        { words, tooDense } = readWords(page, geo);
+      if (validate) {
+        removeWords(page, words, deleted, geo);
+        return {};
+      }
+      return { geo, tooDense, words: words.map(({ l, t, r, b, ...word }) => word) };
+    })
+  );
+}
 function save(changes) {
   return documentJob((doc) => {
     for (const { index, deleted } of changes) {
@@ -306,7 +360,9 @@ self.onmessage = async ({ data }) => {
         ? await open(data.file, data.limits)
         : type === 'render'
           ? render(data)
-          : save(data.changes);
+          : type === 'inspect'
+            ? inspect(data)
+            : save(data.changes);
     const transfer = result.file || result.pixels;
     self.postMessage({ id, result }, transfer ? [transfer] : []);
   } catch (err) {

@@ -2,6 +2,8 @@ import { esc, sizeOf } from '../core.js';
 import { icon } from '../icons.js';
 
 const drawing = {
+  paste:
+    '<rect x="5" y="4" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1" fill="currentColor"/><path d="M9 11h6M9 15h5"/>',
   ellipse: '<ellipse cx="12" cy="12" rx="10" ry="7.5"/>',
   line: '<path d="M4 20 20 4"/>',
   whiteout: '<path d="M10 20H6l-4-4L15 3l7 7-10 10H9m-2-9 7 7M11 20h11"/>',
@@ -16,11 +18,11 @@ const btn = (id, key, text, title = text, cls = '') =>
 const modes = [
   ['select', 'mouse-pointer-2', 'Select / Move'],
   ['original', 'text-cursor-input', 'PDF Text'],
+  ['text', 'type', 'Text'],
   ['ellipse', 'ellipse', 'Ellipse'],
   ['rectangle', 'rectangle-horizontal', 'Rectangle'],
   ['line', 'line', 'Line'],
   ['arrow', 'arrow-up-right', 'Arrow'],
-  ['text', 'type', 'Text'],
   ['whiteout', 'whiteout', 'Whiteout'],
   ['highlight', 'highlighter', 'Highlight'],
 ];
@@ -39,8 +41,33 @@ export function markup(file) {
       ${btn('save', 'download', 'Save As PDF', 'Save As PDF', 'primary')}
     </div>
   </div>
+  <div class="ed-quick ed-strip" role="group" aria-label="Quick actions">
+    ${btn('find', 'search', 'Find &amp; Replace', 'Find and replace (Ctrl+F)')}
+    ${btn('insert', 'image', 'Insert image')}
+    ${btn('copy', 'copy', 'Copy', 'Copy selection (Ctrl+C)')}
+    ${btn('paste', 'paste', 'Paste', 'Paste object (Ctrl+V)')}
+    <span id="ed-font-info"></span>
+  </div>
   <div class="ed-tools ed-strip" role="group" aria-label="Editing tools">
     ${modes.map(([mode, key, label]) => `<button type="button" data-mode="${mode}" aria-pressed="${mode === 'select'}">${glyph(key)}${label}</button>`).join('')}
+    <i></i>
+    <label class="ed-snap"><input type="checkbox" id="ed-guides" checked>Snap guides</label>
+  </div>
+  <div id="ed-search" hidden>
+    <div class="ed-find-row">
+      <input type="search" id="ed-query" maxlength="240" aria-label="Find text" placeholder="Find text">
+      ${btn('find-prev', 'chevron-left', '', 'Previous match')}
+      ${btn('find-next', 'chevron-right', '', 'Next match')}
+      ${btn('find-close', 'x', '', 'Close search')}
+    </div>
+    <div class="ed-find-row">
+      <input type="text" id="ed-replacement" maxlength="500" aria-label="Replace with" placeholder="Replace with">
+      <button data-act="replace-one">Replace</button><button data-act="replace-all">Replace all</button>
+    </div>
+    <div class="ed-find-options"><label><input type="checkbox" id="ed-case">Match case</label>
+    <label><input type="checkbox" id="ed-whole">Whole words</label>
+    <label><input type="checkbox" id="ed-current">This page only</label>
+    <span id="ed-hit" role="status">Press Enter or use the arrows to find text.</span></div>
   </div>
   <div class="ed-controls">
     <div class="ed-settings ed-strip" aria-label="Selection and appearance">
@@ -77,7 +104,8 @@ export function markup(file) {
   <dialog class="ed-popup" aria-labelledby="ed-title">
     <form>
       <h2 id="ed-title">Add text</h2>
-      <textarea id="ed-content" rows="4" aria-label="Text" maxlength="4000" required placeholder="Type here…"></textarea>
+      <p id="ed-source"></p>
+      <textarea id="ed-content"  rows="4" aria-label="Text" maxlength="4000" required placeholder="Type here…"></textarea>
       <div class="ed-fields">
         <select aria-label="Font" id="ed-font">
           <option value="Helvetica">Helvetica</option>
@@ -88,6 +116,8 @@ export function markup(file) {
         <input type="color" id="ed-ink" aria-label="Text color">
       </div>
       <div class="ed-checks">
+        <label><input type="checkbox" id="ed-italic">Italic</label>
+        <label><input type="checkbox" id="ed-fit" checked>Fit original width</label>
         <label><input type="checkbox" id="ed-bold">Bold</label>
         <label><input type="checkbox" id="ed-transparent" checked>Transparent background</label>
         <label><input type="checkbox" id="ed-popup-alpha">Transparent popup</label>
@@ -95,6 +125,15 @@ export function markup(file) {
       <p id="ed-dialog-hint"></p>
       <div class="ed-dialog-actions"><button type="button" data-act="cancel">Cancel</button><button class="primary" type="submit">Apply text</button></div>
     </form>
+  </dialog>
+  <dialog id="ed-image" aria-labelledby="ed-image-title">
+    <h2 id="ed-image-title">Insert image</h2>
+    <div class="ed-checker"><canvas aria-label="Image preview"></canvas></div>
+    <label><input type="checkbox" id="ed-remove-bg">Remove light background</label>
+    <label id="ed-threshold-wrap">Paper threshold <output id="ed-level">228</output>
+    <input id="ed-threshold" type="range" min="135" max="255" value="228"></label>
+    <p>For signatures and seals on light paper. Lower the threshold to remove more background.</p>
+    <div class="ed-dialog-actions"><button data-act="image-cancel">Cancel</button><button data-act="image-use" class="primary">Insert</button></div>
   </dialog>
 </section>
 <div id="result"></div>`;

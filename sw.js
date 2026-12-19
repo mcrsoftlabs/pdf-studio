@@ -1,6 +1,6 @@
 /* PDF Studio. Change VERSION on every deployment and refresh offline-assets.js for file changes. */
 importScripts('./offline-assets.js');
-const VERSION = 'v6';
+const VERSION = 'v7';
 const ROOT = new URL(self.registration.scope);
 const PREFIX = 'pdfstudio-' + encodeURIComponent(ROOT.pathname) + '-cache-';
 const CACHE = PREFIX + VERSION;
@@ -38,6 +38,7 @@ const OPTIONAL = [
 const EDITOR = [
   'js/tools/edit.js',
   'js/editor/client.js',
+  'js/editor/advanced.js',
   'js/editor/engine.js',
   'js/editor/objects.js',
   'js/editor/toolbar.js',

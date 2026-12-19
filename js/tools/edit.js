@@ -1,6 +1,19 @@
 import { $, $$, clamp, mobile, sizeOf, errorText, download, release } from '../core.js';
 import { state, chooseFiles, notice, showOutput } from '../ui.js';
 import { loadStyles, connect } from '../editor/client.js';
+import {
+  fontInfo,
+  styleOf,
+  readSelection,
+  replaceLabel,
+  loadScriptFont,
+  findOnPage,
+  substitute,
+  readImage,
+  cleanImage,
+  snap,
+  paintGuides,
+} from '../editor/advanced.js';
 import { markup } from '../editor/toolbar.js';
 import {
   bounds,
@@ -17,13 +30,12 @@ import {
 } from '../editor/objects.js';
 
 export const note =
-  'Select and delete existing words, add text or whiteout, and move or resize shapes. Your PDF stays on this device.';
+  'Edit selectable text, find and replace words, or insert images and seals. Scanned letters are part of the image. Work on a copy.';
 
 const hints = {
   select:
-    'Click a word or drag over several words to edit or delete them. Drag added objects to move them.',
-  original:
-    'Click a word, double-click a line, or drag over text. Choose Edit text or Delete Selected.',
+    'Double-click a word to edit it, or tap and choose Edit text. Drag to select several words.',
+  original: 'Double-click to edit a line, or select words to edit or delete. Ctrl+F finds text.',
   ellipse: 'Drag to draw an ellipse. Hold Shift for a circle. Use the handles to resize it.',
   rectangle: 'Drag to draw a rectangle. Hold Shift for a square.',
   arrow: 'Drag from the tail to the arrowhead.',
@@ -37,6 +49,7 @@ const initial = { color: '#d0192b', weight: 2, transparent: true };
 const plainText = { color: '#15171f', size: 14, face: 'Helvetica', bold: false, transparent: true };
 const defaultStyle = { text: plainText, highlight: { color: '#ffdf1b' } };
 const names = {
+  image: 'Image',
   text: 'Text',
   rectangle: 'Rectangle',
   ellipse: 'Ellipse',
@@ -99,6 +112,8 @@ export async function mount({ root, file, signal, add, reload, go }) {
   function hint() {
     if (selectedWords.length)
       return 'Use Edit text to replace the selection, or Delete Selected to remove it. Shift-click to select more.';
+    if (picked()?.kind === 'image')
+      return 'Drag to position. Corner handles keep proportions. Use the sides to stretch. Alt bypasses snapping.';
     if (picked())
       return picked().kind === 'whiteout'
         ? hints.whiteout
@@ -124,6 +139,14 @@ export async function mount({ root, file, signal, add, reload, go }) {
     act('undo').disabled = !available || !undo.length;
     act('redo').disabled = !available || !redo.length;
     act('delete').disabled = !available || (!obj && !n);
+    act('copy').disabled = !available || (!obj && !n);
+    act('paste').disabled = !available || !clipboard;
+    el('#ed-font-info').textContent = n
+      ? fontInfo(selectedWords[0]) +
+        (selectedWords.some((w) => fontInfo(w) !== fontInfo(selectedWords[0])) ? ' · Mixed' : '')
+      : '';
+    for (const input of $$('#ed-search input', root)) input.readOnly = busy;
+    for (const input of $$('#ed-search input[type=checkbox]', root)) input.disabled = busy;
     act('change').hidden = !n && obj?.kind !== 'text';
     act('prev').disabled = !available || index <= 0;
     act('next').disabled = !available || index + 1 >= total;
@@ -192,6 +215,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
     const move = drag?.action === 'move' || drag?.action === 'resize';
     page().objects.forEach((o, i) => paint(c, move && i === selected ? drag.preview : o));
     if (drag?.action === 'create' && drag.preview) paint(c, drag.preview);
+    if (drag?.guides) paintGuides(c, geo, drag.guides, scale);
     if (highlight) box(c, highlight, '#5472ff24', '#536ddeb0');
     for (const item of selectedWords) box(c, item, '#437bff52', '#2a64cfac');
     if (drag?.action === 'marquee' && drag.preview) box(c, drag.preview, '#4880ed20', '#3578ce');
@@ -227,6 +251,9 @@ export async function mount({ root, file, signal, add, reload, go }) {
       observer.disconnect();
       release(base);
       release(layer);
+      clearImage();
+      clipboard = null;
+      hits = [];
       pages.clear();
       undo.length = redo.length = 0;
     },
@@ -296,6 +323,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
     }
   }
   function navigate(target, newZoom = zoom) {
+    if (!busy && target !== index && !searchBox.hidden) invalidate();
     if (drag || !geo || busy) return;
     const next = clamp(Math.round(target) || 0, 0, total - 1);
     if (next === index && zoom === newZoom) {
@@ -305,6 +333,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
     run('Loading page…', () => render(next, pages.get(next), clamp(newZoom, 0.5, 4)));
   }
   function clearResult() {
+    invalidate();
     state.output = null;
     el('#result').replaceChildren();
   }
@@ -339,6 +368,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
     if (!entry || drag || busy) return;
     const next = back ? entry.before : entry.after;
     const commit = () => {
+      if (entry.batch) for (const b of entry.batch) pages.set(b.index, back ? b.before : b.after);
       pages.set(index, next);
       to.push(from.pop());
       current = back ? entry.old : entry.revision;
@@ -411,9 +441,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
       obj = picked();
     if (!point && !original && obj?.kind !== 'text') return;
     const first = selectedWords[0];
-    const source = original
-      ? { ...plainText, size: clamp(Math.round(first.size), 4, 240) }
-      : obj || styles.text;
+    const source = original ? styleOf(first) : obj || styles.text;
     const target = point || obj || first;
     dialogTarget = { x: target.x, y: target.y };
     if (original) dialogTarget.y = Math.max(0, first.y - 0.24 * source.size);
@@ -426,6 +454,18 @@ export async function mount({ root, file, signal, add, reload, go }) {
     el('#ed-font').value = source.face;
     el('#ed-fontsize').value = source.size;
     el('#ed-bold').checked = source.bold;
+    el('#ed-italic').checked = !!source.italic;
+    el('#ed-fit').checked = original && selectedWords.every((w) => w.line === first.line);
+    el('#ed-fit').closest('label').hidden = !el('#ed-fit').checked;
+    el('#ed-source').textContent = original
+      ? 'Detected: ' + fontInfo(first) + ' · Replacement font: ' + source.face
+      : '';
+    el('#ed-font').onchange = () => {
+      if (original)
+        el('#ed-source').textContent =
+          'Detected: ' + fontInfo(first) + ' · Replacement font: ' + el('#ed-font').value;
+    };
+
     el('#ed-ink').value = source.color;
     el('#ed-transparent').checked = source.transparent;
     el('#ed-dialog-hint').textContent = original
@@ -447,19 +487,19 @@ export async function mount({ root, file, signal, add, reload, go }) {
       face: el('#ed-font').value,
       size: clamp(+el('#ed-fontsize').value, 4, 240),
       bold: el('#ed-bold').checked,
+      italic: el('#ed-italic').checked,
       color: el('#ed-ink').value,
       transparent: el('#ed-transparent').checked,
     };
     styles.text = options;
-    if (/[\u0d00-\u0d7f]/.test(text)) {
-      try {
-        await document.fonts.load('16px "Studio Malayalam"', text);
-      } catch {
-        /* system fallback */
-      }
-    }
+    await loadScriptFont(text);
     if (signal.aborted || !dialog.open) return;
-    const o = label({ ...options, ...dialogTarget, kind: 'text', text }, geo);
+    const o = selectedWords.length
+      ? replaceLabel(selectedWords, text, geo, options, el('#ed-fit').checked)
+      : label(
+          { ...options, ...dialogTarget, angle: picked()?.angle || 0, kind: 'text', text },
+          geo
+        );
     dialog.close();
     if (selectedWords.length) {
       apply(
@@ -475,6 +515,304 @@ export async function mount({ root, file, signal, add, reload, go }) {
   act('change').onclick = () => textDialog();
   act('cancel').onclick = () => dialog.close();
 
+  let clipboard = null,
+    sourceImage = null,
+    imagePixels = 0;
+  const imageDialog = el('#ed-image'),
+    preview = el('#ed-image canvas'),
+    threshold = el('#ed-threshold'),
+    removeBg = el('#ed-remove-bg');
+  function previewImage() {
+    if (!sourceImage) return;
+    el('#ed-level').value = threshold.value;
+    el('#ed-threshold-wrap').hidden = !removeBg.checked;
+    cleanImage(sourceImage, preview, removeBg.checked, +threshold.value, true);
+  }
+  removeBg.onchange = threshold.oninput = previewImage;
+  function clearImage() {
+    release(sourceImage);
+    sourceImage = null;
+    preview.width = preview.height = 1;
+  }
+  imageDialog.onclose = clearImage;
+  act('image-cancel').onclick = () => imageDialog.close();
+  act('insert').onclick = () =>
+    chooseFiles('.png,.jpg,.jpeg,.webp', false, ([image]) => {
+      if (signal.aborted) return;
+      run('Preparing image…', async () => {
+        sourceImage = await readImage(image, (mobile ? 5000000 : 18000000) - imagePixels);
+        if (signal.aborted) {
+          clearImage();
+          return;
+        }
+        threshold.value = 228;
+        removeBg.checked = false;
+        previewImage();
+        imageDialog.showModal();
+      });
+    });
+  function insertObject(o) {
+    const next = placed(o, geo);
+    apply({ ...page(), objects: [...page().objects, next] }, page().objects.length);
+    const r = paper.getBoundingClientRect(),
+      v = view.getBoundingClientRect();
+    view.scrollBy(
+      r.left - v.left + (next.x + next.w / 2) * scale - v.width / 2,
+      r.top - v.top + (next.y + next.h / 2) * scale - v.height / 2
+    );
+    view.focus({ preventScroll: true });
+  }
+  act('image-use').onclick = () => {
+    if (!sourceImage || busy) return;
+    const canvas = document.createElement('canvas');
+    cleanImage(sourceImage, canvas, removeBg.checked, +threshold.value, false);
+    imagePixels += canvas.width * canvas.height;
+    const ratio = Math.min((geo.w * 0.38) / canvas.width, (geo.h * 0.32) / canvas.height);
+    const w = canvas.width * ratio,
+      h = canvas.height * ratio;
+    const r = paper.getBoundingClientRect(),
+      v = view.getBoundingClientRect();
+    imageDialog.close();
+    insertObject({
+      kind: 'image',
+      asset: { canvas },
+      color: '#000000',
+      weight: 1,
+      x: (geo.w - w) / 2,
+      y: (v.top + v.height / 2 - r.top) / scale - h / 2,
+      w,
+      h,
+    });
+  };
+  function copySelection() {
+    if (!picked() && !selectedWords.length) return;
+    clipboard = picked()
+      ? { ...picked() }
+      : replaceLabel(selectedWords, readSelection(selectedWords), geo);
+    act('paste').disabled = false;
+    status('Copied inside this PDF. Paste on this or another page.');
+  }
+  function pasteSelection() {
+    if (!clipboard) return;
+    const o = clipboard;
+    insertObject({
+      ...o,
+      x: o.x + 14 > geo.w - o.w ? Math.max(0, o.x - 14) : o.x + 14,
+      y: o.y + 14 > geo.h - o.h ? Math.max(0, o.y - 14) : o.y + 14,
+    });
+    clipboard = { ...picked() };
+  }
+  act('copy').onclick = copySelection;
+  act('paste').onclick = pasteSelection;
+  // Search operates on the original word IDs plus the editable objects.
+  // Untouched pages are inspected one at a time without allocating page bitmaps.
+  const searchBox = el('#ed-search'),
+    query = el('#ed-query'),
+    replacement = el('#ed-replacement'),
+    hitInfo = el('#ed-hit');
+  let hits = [],
+    cursor = -1,
+    searchKey = '',
+    skipped = 0;
+  function invalidate() {
+    hits = [];
+    cursor = -1;
+    searchKey = '';
+    hitInfo.textContent = 'Press Enter or use the arrows to find text.';
+  }
+  function closeSearch() {
+    if (busy) return;
+    searchBox.hidden = true;
+    invalidate();
+    act('find').setAttribute('aria-pressed', 'false');
+    view.focus({ preventScroll: true });
+  }
+  function openSearch() {
+    searchBox.hidden = false;
+    act('find').setAttribute('aria-pressed', 'true');
+    if (selectedWords.length) {
+      query.value = readSelection(selectedWords).split('\n')[0].slice(0, 240);
+      invalidate();
+    }
+    query.focus();
+    query.select();
+  }
+  act('find').onclick = () => (searchBox.hidden ? openSearch() : closeSearch());
+  act('find-close').onclick = closeSearch;
+  query.oninput = invalidate;
+  for (const key of ['case', 'whole', 'current']) el('#ed-' + key).onchange = invalidate;
+  function keyForSearch() {
+    return JSON.stringify([
+      query.value,
+      el('#ed-case').checked,
+      el('#ed-whole').checked,
+      el('#ed-current').checked ? index : -1,
+      current,
+    ]);
+  }
+  async function collect() {
+    const key = keyForSearch();
+    if (searchKey === key) return;
+    invalidate();
+    const term = query.value.trim().replace(/\s+/g, ' ');
+    if (!term) throw Error('Enter the word or phrase to find.');
+    skipped = 0;
+    const list = [],
+      only = el('#ed-current').checked;
+    for (let i = only ? index : 0; i < (only ? index + 1 : total); i++) {
+      signal.throwIfAborted();
+      hitInfo.textContent = 'Searching page ' + (i + 1) + ' of ' + total + '…';
+      const data = await request('inspect', { index: i });
+      if (data.tooDense) skipped++;
+      const model = pages.get(i) || { geo: data.geo, deleted: [], objects: [] };
+      const found = findOnPage(
+        model,
+        data.words,
+        term,
+        el('#ed-case').checked,
+        el('#ed-whole').checked
+      );
+      if (list.length + found.length > 2000)
+        throw Error('Over 2,000 matches. Use a narrower search or This page only.');
+      for (const hit of found) list.push({ index: i, model, ...hit });
+    }
+    hits = list;
+    searchKey = key;
+    if (!hits.length)
+      hitInfo.textContent =
+        'No matches in editable text.' + (skipped ? ' Dense pages skipped: ' + skipped : '');
+  }
+  async function showHit(n) {
+    const hit = hits[n];
+    if (index !== hit.index) await render(hit.index, hit.model);
+    clearSelection();
+    mode = 'select';
+    if (hit.group) selectedWords = hit.group.map((s) => s.word);
+    else selected = hit.object;
+    cursor = n;
+    const o = picked() || selectedWords[0];
+    hitInfo.textContent =
+      n +
+      1 +
+      ' of ' +
+      hits.length +
+      ' · Page ' +
+      (index + 1) +
+      (skipped ? ' · Dense pages skipped: ' + skipped : '');
+    const p = paper.getBoundingClientRect(),
+      r = view.getBoundingClientRect();
+    view.scrollBy(
+      p.left - r.left + (o.x + o.w / 2) * scale - r.width / 2,
+      p.top - r.top + (o.y + o.h / 2) * scale - r.height / 2
+    );
+  }
+  function find(step) {
+    run('Finding text…', async () => {
+      await collect();
+      if (!hits.length) return;
+      let n =
+        cursor < 0
+          ? step < 0
+            ? hits.findLastIndex((h) => h.index <= index)
+            : hits.findIndex((h) => h.index >= index)
+          : cursor + step;
+      if (n < 0) n = step < 0 ? hits.length - 1 : 0;
+      await showHit(n % hits.length);
+    });
+  }
+  function replaceMatches(all) {
+    run('Checking replacement…', async () => {
+      await collect();
+      if (!hits.length) return;
+      const hit = hits[cursor];
+      const selectedHit =
+        hit &&
+        hit.index === index &&
+        (hit.group
+          ? hit.group.length === selectedWords.length &&
+            hit.group.every((s, i) => selectedWords[i].id === s.word.id)
+          : hit.object === selected);
+      if (!all && !selectedHit) {
+        await showHit(
+          Math.max(
+            0,
+            hits.findIndex((h) => h.index >= index)
+          )
+        );
+        hitInfo.textContent += ' · Review, then press Replace again.';
+        return;
+      }
+      const value = replacement.value;
+      const targets = all ? hits : [hits[cursor]];
+      if (
+        (all || !value.trim()) &&
+        !confirm(
+          (value.trim() ? 'Replace ' : 'Delete ') +
+            targets.length +
+            ' match(es) in editable text? You can undo this in one step.'
+        )
+      )
+        return;
+      const groups = new Map();
+      for (const h of targets) {
+        if (!groups.has(h.index)) groups.set(h.index, []);
+        groups.get(h.index).push(h);
+      }
+      await loadScriptFont(value);
+      const batch = [];
+      for (const [idx, matches] of groups) {
+        signal.throwIfAborted();
+        const before = matches[0].model;
+        const after = substitute(before, matches, value);
+        if (after.deleted.length > before.deleted.length) {
+          hitInfo.textContent = 'Checking page ' + (idx + 1) + '…';
+          try {
+            await request('inspect', { index: idx, validate: true, deleted: after.deleted });
+          } catch (e) {
+            hitInfo.textContent = 'Page ' + (idx + 1) + ' could not be edited. No changes applied.';
+            throw e;
+          }
+        }
+        batch.push({ index: idx, before, after });
+      }
+      const focus = batch.find((b) => b.index === index) || batch[0];
+      await render(focus.index, focus.after);
+      for (const b of batch) pages.set(b.index, b.after);
+      const entry = { ...focus, batch, old: current, revision: ++serial };
+      undo.push(entry);
+      if (undo.length > 100) undo.shift();
+      redo.length = 0;
+      current = entry.revision;
+      clearSelection();
+      clearResult();
+      mode = 'select';
+      hitInfo.textContent =
+        'Updated ' +
+        targets.length +
+        ' match(es) on ' +
+        groups.size +
+        ' page(s). Check spacing before saving.' +
+        (skipped ? ' Dense pages skipped: ' + skipped : '');
+    });
+  }
+  act('find-next').onclick = () => find(1);
+  act('find-prev').onclick = () => find(-1);
+  act('replace-one').onclick = () => replaceMatches(false);
+  act('replace-all').onclick = () => replaceMatches(true);
+  searchBox.onkeydown = (e) => {
+    if (e.key === 'Escape') closeSearch();
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      query.focus();
+      query.select();
+    }
+    if (e.key === 'Enter' && [query, replacement].includes(e.target)) {
+      e.preventDefault();
+      if (e.target === query) find(e.shiftKey ? -1 : 1);
+      else replaceMatches(false);
+    }
+  };
+
   function coords(e) {
     const r = paper.getBoundingClientRect();
     return {
@@ -483,7 +821,9 @@ export async function mount({ root, file, signal, add, reload, go }) {
     };
   }
   function wordAt(p) {
-    return words.find((w) => inside(w, p)) || words.find((w) => inside(w, p, Math.min(5, 3 / scale)));
+    return (
+      words.find((w) => inside(w, p)) || words.find((w) => inside(w, p, Math.min(5, 3 / scale)))
+    );
   }
   function objectAt(p) {
     const objects = page().objects;
@@ -580,6 +920,17 @@ export async function mount({ root, file, signal, add, reload, go }) {
     const o = drag.original;
     if (drag.action === 'move') {
       drag.preview = placed({ ...o, x: o.x + dx, y: o.y + dy }, geo);
+      drag.guides = [];
+      if (drag.moved && el('#ed-guides').checked && !e.altKey) {
+        const result = snap(
+          drag.preview,
+          geo,
+          page().objects.filter((_, i) => i !== selected),
+          scale
+        );
+        drag.preview = result.o;
+        drag.guides = result.guides;
+      }
     } else if (drag.action === 'resize') {
       drag.preview = resize(
         o,
@@ -591,6 +942,22 @@ export async function mount({ root, file, signal, add, reload, go }) {
         geo,
         5 / scale
       );
+      if (o.kind === 'image' && drag.grip.length === 2 && !e.shiftKey) {
+        const left = drag.grip.includes('w'),
+          top = drag.grip.includes('n');
+        const factor = Math.min(
+          Math.max(drag.preview.w / o.w, drag.preview.h / o.h),
+          (left ? o.x + o.w : geo.w - o.x) / o.w,
+          (top ? o.y + o.h : geo.h - o.y) / o.h
+        );
+        drag.preview = {
+          ...o,
+          w: o.w * factor,
+          h: o.h * factor,
+          x: o.x + (left ? o.w * (1 - factor) : 0),
+          y: o.y + (top ? o.h * (1 - factor) : 0),
+        };
+      }
     } else if (drag.action === 'create') {
       if (e.shiftKey && (mode === 'ellipse' || mode === 'rectangle')) {
         const side = Math.min(Math.abs(dx), Math.abs(dy));
@@ -652,9 +1019,10 @@ export async function mount({ root, file, signal, add, reload, go }) {
     if (picked()) return;
     const word = wordAt(coords(e));
     if (word) {
-      selectedWords = words.filter((w) => w.line === word.line);
+      selectedWords = mode === 'original' ? words.filter((w) => w.line === word.line) : [word];
       sync();
       refresh();
+      textDialog();
     }
   };
 
@@ -731,11 +1099,15 @@ export async function mount({ root, file, signal, add, reload, go }) {
         ctrl = e.ctrlKey || e.metaKey;
       if (key === 'escape') {
         cancelDrag();
+        if (!searchBox.hidden) closeSearch();
         switchMode('select');
         return;
       }
       if (drag) return;
-      if (ctrl && key === 'z') history(!e.shiftKey);
+      if (ctrl && key === 'f') openSearch();
+      else if (ctrl && key === 'c' && (picked() || selectedWords.length)) copySelection();
+      else if (ctrl && key === 'v' && clipboard) pasteSelection();
+      else if (ctrl && key === 'z') history(!e.shiftKey);
       else if (ctrl && key === 'y') history(false);
       else if (ctrl && key === 's') save();
       else if (ctrl && key === 'a' && mode === 'original') {
