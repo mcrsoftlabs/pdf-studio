@@ -28,7 +28,7 @@ const modes = [
 ];
 const handles = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 export function markup(file) {
-  return `<section class="ed" aria-label="Edit PDF">
+  return `<section class="ed" data-editor-version="7.1" aria-label="Edit PDF">
   <div class="ed-head">
     <div class="ed-doc">${icon('file-text', 20)}<div><strong title="${esc(file.name)}">${esc(file.name)}</strong><small id="ed-state">${sizeOf(file.size)}</small></div></div>
     <div class="ed-actions">

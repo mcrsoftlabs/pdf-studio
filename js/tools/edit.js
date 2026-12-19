@@ -14,7 +14,8 @@ import {
   snap,
   paintGuides,
 } from '../editor/advanced.js';
-import { markup } from '../editor/toolbar.js';
+import { markup } from '../editor/toolbar.js?editor=7.1';
+
 import {
   bounds,
   placed,
@@ -28,6 +29,37 @@ import {
   isLine,
   exportPdf,
 } from '../editor/objects.js';
+
+// A previously installed PWA can return an older toolbar while the new
+// controller is taking over. Check before binding events or starting PDFium.
+async function mountToolbar(root, file, signal) {
+  const ready = () =>
+    [
+      '#ed-query',
+      '#ed-replacement',
+      '#ed-remove-bg',
+      '#ed-threshold',
+      '#ed-image canvas',
+      '#ed-guides',
+      '#ed-italic',
+      '#ed-fit',
+      '[data-act="find"]',
+      '[data-act="insert"]',
+    ].every((s) => root.querySelector(s));
+  root.innerHTML = markup(file);
+  if (ready()) return;
+  try {
+    const fresh = await import('../editor/toolbar.js?editor=7.1&retry=1');
+    signal.throwIfAborted();
+    root.innerHTML = fresh.markup(file);
+    if (ready()) return;
+  } catch (e) {
+    if (signal.aborted) throw e;
+  }
+  throw new Error(
+    'The editor update is incomplete. Reconnect and reload PDF Studio, then reopen the PDF. Your original file is unchanged.'
+  );
+}
 
 export const note =
   'Edit selectable text, find and replace words, or insert images and seals. Scanned letters are part of the image. Work on a copy.';
@@ -62,7 +94,8 @@ const names = {
 export async function mount({ root, file, signal, add, reload, go }) {
   await loadStyles();
   if (signal.aborted) return;
-  root.innerHTML = markup(file);
+  await mountToolbar(root, file, signal);
+  if (signal.aborted) return;
   const el = (s) => $(s, root),
     act = (id) => el('[data-act="' + id + '"]');
   const paper = el('.ed-paper'),
@@ -528,7 +561,8 @@ export async function mount({ root, file, signal, add, reload, go }) {
     el('#ed-threshold-wrap').hidden = !removeBg.checked;
     cleanImage(sourceImage, preview, removeBg.checked, +threshold.value, true);
   }
-  removeBg.onchange = threshold.oninput = previewImage;
+  removeBg.addEventListener('change', previewImage, { signal });
+  threshold.addEventListener('input', previewImage, { signal });
   function clearImage() {
     release(sourceImage);
     sourceImage = null;
@@ -639,7 +673,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
   }
   act('find').onclick = () => (searchBox.hidden ? openSearch() : closeSearch());
   act('find-close').onclick = closeSearch;
-  query.oninput = invalidate;
+  query.addEventListener('input', invalidate, { signal });
   for (const key of ['case', 'whole', 'current']) el('#ed-' + key).onchange = invalidate;
   function keyForSearch() {
     return JSON.stringify([

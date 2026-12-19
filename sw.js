@@ -1,6 +1,6 @@
 /* PDF Studio. Change VERSION on every deployment and refresh offline-assets.js for file changes. */
 importScripts('./offline-assets.js');
-const VERSION = 'v7';
+const VERSION = 'v7.1';
 const ROOT = new URL(self.registration.scope);
 const PREFIX = 'pdfstudio-' + encodeURIComponent(ROOT.pathname) + '-cache-';
 const CACHE = PREFIX + VERSION;
@@ -47,6 +47,20 @@ const EDITOR = [
   'lib/pdfium/pdfium.wasm',
   'lib/pdfium/LICENSES.txt',
 ];
+// Keep old browser HTTP caches from mixing releases of the editor.
+const editorCode = new Set(EDITOR.filter((path) => !path.startsWith('lib/')));
+function editorRequest(key) {
+  const url = new URL(key);
+  url.searchParams.set('editor', VERSION.slice(1));
+  return url.href;
+}
+async function checkEditor(path, response) {
+  if (path !== 'js/editor/toolbar.js' && path !== 'js/tools/edit.js') return;
+  const source = await response.clone().text();
+  const marker =
+    path === 'js/editor/toolbar.js' ? 'data-editor-version="7.1"' : 'toolbar.js?editor=7.1';
+  if (!source.includes(marker)) throw Error('Inconsistent editor release');
+}
 const PREVIEWS = [
   'css/previews.css',
   'js/pages/board.js',
@@ -59,8 +73,13 @@ const cacheable = (r) =>
   r && r.status === 200 && r.type === 'basic' && !r.redirected && !r.headers.has('Content-Range');
 async function storeAsset(cache, path) {
   const key = absolute(path);
-  const r = await fetch(key, { cache: 'reload', redirect: 'error', credentials: 'same-origin' });
+  const r = await fetch(editorCode.has(path) ? editorRequest(key) : key, {
+    cache: 'reload',
+    redirect: 'error',
+    credentials: 'same-origin',
+  });
   if (!cacheable(r)) throw new Error('Unavailable static file ' + path);
+  await checkEditor(path, r);
   await cache.put(key, r);
 }
 self.addEventListener('install', (event) => {
@@ -74,7 +93,12 @@ self.addEventListener('install', (event) => {
         if (!existing) await caches.delete(CACHE);
         throw error;
       }
-      await Promise.allSettled(OPTIONAL.map((path) => storeAsset(cache, path)));
+      // Prime the small controller and toolbar together. Heavy dependencies remain lazy.
+      await Promise.allSettled(
+        [...OPTIONAL, 'js/tools/edit.js', 'js/editor/toolbar.js'].map((path) =>
+          storeAsset(cache, path)
+        )
+      );
       await self.skipWaiting();
     })()
   );
@@ -133,12 +157,22 @@ async function route(req, path, nav) {
     if (hit) return hit;
   }
   try {
-    const response = await network(req, asset ? 0 : 5000);
+    const editor = editorCode.has(path);
+    const request = editor ? new Request(editorRequest(req.url), req) : req;
+    const response = await network(request, asset ? 0 : 5000);
+    if (editor && !cacheable(response)) {
+      return (await match(cache, key)) || unavailable(false);
+    }
+    if (editor) await checkEditor(path, response);
     if (response.status >= 500) {
       const fallback = await match(cache, key);
       if (fallback) return fallback;
     }
-    if (cacheable(response) && (known.has(path) || path === '') && !req.headers.has('Authorization')) {
+    if (
+      cacheable(response) &&
+      (known.has(path) || path === '') &&
+      !req.headers.has('Authorization')
+    ) {
       // Keep query variants out of persistent keys. Only our static inventory may be stored.
       try {
         await cache.put(absolute(path || 'index.html'), response.clone());
@@ -167,7 +201,11 @@ self.addEventListener('fetch', (event) => {
 });
 // Explicit full offline preparation. Fetch in small batches to limit mobile peak RAM.
 self.addEventListener('message', (event) => {
-  if (event.data?.type !== 'prepare' || !event.ports[0] || !event.source?.url?.startsWith(ROOT.href))
+  if (
+    event.data?.type !== 'prepare' ||
+    !event.ports[0] ||
+    !event.source?.url?.startsWith(ROOT.href)
+  )
     return;
   const port = event.ports[0];
   event.waitUntil(
