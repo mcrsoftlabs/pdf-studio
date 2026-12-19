@@ -745,3 +745,74 @@
 .ed .ed-settings input[type='number'] {
   font-variant-numeric: tabular-nums;
 }
+.ed .ed-popup {
+  width: min(490px, 94%);
+}
+.ed .ed-popup #ed-content {
+  font-size: 19px;
+  line-height: 1.7;
+  padding: 11px 12px;
+  min-width: 0;
+  margin: 12px 0;
+  resize: vertical;
+}
+.ed .ed-popup #ed-fontsize {
+  width: 78px;
+}
+.ed .ed-popup #ed-font {
+  width: 0;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.ed .ed-more-fonts {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+  flex-wrap: wrap;
+}
+.ed .ed-more-fonts small {
+  flex: 1 1 125px;
+  line-height: 1.4;
+}
+.ed .ed-more-fonts button {
+  font-size: 12px;
+  color: var(--link);
+  min-height: 34px;
+}
+.ed #ed-font-status {
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+}
+.ed #ed-font-status:empty {
+  display: none;
+}
+.ed #ed-font-status[data-error='true'] {
+  color: var(--warn);
+}
+@media (max-width: 460px) {
+  .ed .ed-popup .ed-fields {
+    flex-wrap: wrap;
+  }
+  .ed .ed-popup #ed-font {
+    flex: 1 0 100%;
+    width: 100%;
+  }
+  .ed .ed-popup #ed-fontsize {
+    flex: 1;
+  }
+  .ed .ed-popup .ed-dialog-actions {
+    flex-wrap: wrap;
+  }
+  .ed .ed-popup .ed-checks {
+    gap: 7px 10px;
+  }
+  .ed .ed-popup #ed-content {
+    height: 104px;
+    font-size: 18px;
+  }
+}

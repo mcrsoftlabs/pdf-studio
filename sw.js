@@ -1,6 +1,6 @@
 /* PDF Studio. Change VERSION on every deployment and refresh offline-assets.js for file changes. */
 importScripts('./offline-assets.js');
-const VERSION = 'v7.1';
+const VERSION = 'v7.2';
 const ROOT = new URL(self.registration.scope);
 const PREFIX = 'pdfstudio-' + encodeURIComponent(ROOT.pathname) + '-cache-';
 const CACHE = PREFIX + VERSION;
@@ -27,6 +27,13 @@ const OPTIONAL = [
   'icons/favicon.svg',
   'icons/apple-touch-icon.png',
   'icons/toolkit.svg',
+  'fonts/Meera-Regular.ttf',
+  'fonts/Manjari-400.woff2',
+  'fonts/Manjari-700.woff2',
+  'fonts/NotoSansMalayalam-Regular.ttf',
+  'fonts/NotoSerifMalayalam-400.woff2',
+  'fonts/NotoSerifMalayalam-700.woff2',
+  'fonts/editor-font-licenses.txt',
   'fonts/inter.woff2',
   'fonts/caslon.woff2',
   'lib/pdf-lib.min.js',
@@ -38,6 +45,7 @@ const OPTIONAL = [
 const EDITOR = [
   'js/tools/edit.js',
   'js/editor/client.js',
+  'js/editor/fonts.js',
   'js/editor/advanced.js',
   'js/editor/engine.js',
   'js/editor/objects.js',
@@ -55,10 +63,15 @@ function editorRequest(key) {
   return url.href;
 }
 async function checkEditor(path, response) {
-  if (path !== 'js/editor/toolbar.js' && path !== 'js/tools/edit.js') return;
+  const marker = {
+    'js/editor/toolbar.js': 'data-editor-version="7.2"',
+    'js/tools/edit.js': 'toolbar.js?editor=7.2',
+    'js/editor/advanced.js': 'detectedFace',
+    'js/editor/objects.js': 'fontString',
+    'js/editor/fonts.js': 'fontControls',
+  }[path];
+  if (!marker) return;
   const source = await response.clone().text();
-  const marker =
-    path === 'js/editor/toolbar.js' ? 'data-editor-version="7.1"' : 'toolbar.js?editor=7.1';
   if (!source.includes(marker)) throw Error('Inconsistent editor release');
 }
 const PREVIEWS = [
@@ -95,8 +108,8 @@ self.addEventListener('install', (event) => {
       }
       // Prime the small controller and toolbar together. Heavy dependencies remain lazy.
       await Promise.allSettled(
-        [...OPTIONAL, 'js/tools/edit.js', 'js/editor/toolbar.js'].map((path) =>
-          storeAsset(cache, path)
+        [...OPTIONAL, 'js/tools/edit.js', 'js/editor/toolbar.js', 'js/editor/fonts.js'].map(
+          (path) => storeAsset(cache, path)
         )
       );
       await self.skipWaiting();

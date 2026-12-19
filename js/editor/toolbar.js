@@ -28,7 +28,7 @@ const modes = [
 ];
 const handles = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 export function markup(file) {
-  return `<section class="ed" data-editor-version="7.1" aria-label="Edit PDF">
+  return `<section class="ed" data-editor-version="7.2" aria-label="Edit PDF">
   <div class="ed-head">
     <div class="ed-doc">${icon('file-text', 20)}<div><strong title="${esc(file.name)}">${esc(file.name)}</strong><small id="ed-state">${sizeOf(file.size)}</small></div></div>
     <div class="ed-actions">
@@ -108,13 +108,30 @@ export function markup(file) {
       <textarea id="ed-content"  rows="4" aria-label="Text" maxlength="4000" required placeholder="Type here…"></textarea>
       <div class="ed-fields">
         <select aria-label="Font" id="ed-font">
-          <option value="Helvetica">Helvetica</option>
+          <optgroup label="Standard"><option value="Helvetica">Helvetica</option>
           <option value="Times">Times</option>
-          <option value="Courier">Courier</option>
+          <option value="Courier">Courier</option></optgroup>
+          <optgroup label="Malayalam · മലയാളം">
+            <option value="Meera">Meera</option>
+            <option value="Manjari">Manjari</option>
+            <option value="Noto Sans Malayalam">Noto Sans Malayalam</option>
+            <option value="Noto Serif Malayalam">Noto Serif Malayalam</option>
+          </optgroup>
+          <optgroup label="Installed on device">
+            <option value="Amasis MT">Amasis MT</option>
+            <option value="Amasis MT Pro">Amasis MT Pro</option>
+          </optgroup>
+          <optgroup label="Added in this tab" id="ed-custom-fonts" hidden></optgroup>
         </select>
         <input type="number" min="4" max="240" step="any" value="14" id="ed-fontsize" required aria-label="Font size">
         <input type="color" id="ed-ink" aria-label="Text color">
       </div>
+      <div class="ed-more-fonts">
+        <button id="ed-browse-font" type="button">${icon('plus', 15)} Add font</button>
+        <input type="file" id="ed-local-font" hidden accept=".ttf,.otf,.woff,.woff2" aria-label="Open a font file">
+        <small>TTF, OTF, WOFF or WOFF2 · This tab only</small>
+      </div>
+      <p id="ed-font-status" role="status"></p>
       <div class="ed-checks">
         <label><input type="checkbox" id="ed-italic">Italic</label>
         <label><input type="checkbox" id="ed-fit" checked>Fit original width</label>

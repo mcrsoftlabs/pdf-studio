@@ -1,10 +1,12 @@
 import { canvasFor, clamp, mobile, requireThat } from '../core.js';
-import { label, placed } from './objects.js';
+import { label, placed } from './objects.js?editor=7.2';
+import { detectedFace } from './fonts.js';
 
 // Text coordinates in PDFium are baseline origins. Map our upright text box
 // back to the visible page, including quarter turns and cropped page offsets.
 export function styleOf(first) {
-  const { face, bold, italic, color, angle } = first;
+  const { bold, italic, color, angle } = first;
+  const face = detectedFace(first);
   return {
     face,
     bold,
@@ -35,10 +37,6 @@ export function replaceLabel(words, text, geo, style = styleOf(words[0]), fit = 
     { ...o, x: [u, u + s - o.w, u - o.w, u - s][a], y: [v - s, v, v + s - o.h, v - o.h][a] },
     geo
   );
-}
-export async function loadScriptFont(text) {
-  if (/[\u0d00-\u0d7f]/.test(text))
-    await document.fonts.load('16px "Studio Malayalam"', text).catch(() => {});
 }
 
 // Use literal matches. Retain prefix and suffix when a match occupies only

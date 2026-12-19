@@ -10,17 +10,10 @@ import {
   tick,
 } from '../core.js';
 
+import { fontString as font, standard } from './fonts.js';
 // All object positions use points on the displayed (cropped, rotated) page.
-// A single page transform is applied at export. Only unsupported scripts need
-// a bitmap of the inserted label. The original page is never rasterized.
+// Standard text uses PDF fonts. Custom runs use the same browser shaping as the preview.
 const measure = document.createElement('canvas').getContext('2d');
-const faces = {
-  Helvetica: 'Arial, sans-serif',
-  Times: '"Times New Roman", serif',
-  Courier: '"Courier New", monospace',
-};
-const font = (o) =>
-  `${o.italic ? 'italic ' : ''}${o.bold ? 'bold ' : ''}${o.size}px ${faces[o.face].split(',')[0]}, "Studio Malayalam", ${faces[o.face].split(',')[1]}`;
 export const isLine = (o) => o.kind === 'line' || o.kind === 'arrow';
 export const bounds = (p, q) => ({
   x: Math.min(p.x, q.x),
@@ -136,20 +129,24 @@ export function paint(ctx, o) {
 
 async function drawText(doc, page, o, y, color, fonts) {
   const { pushGraphicsState, popGraphicsState, concatTransformationMatrix, StandardFonts } = PDFLib;
-  const family =
-    (o.face === 'Times' ? 'TimesRoman' : o.face) +
-    (o.bold ? 'Bold' : '') +
-    (o.italic ? (o.face === 'Times' ? 'Italic' : 'Oblique') : '');
-  if (!fonts.has(family)) fonts.set(family, await doc.embedFont(StandardFonts[family]));
-  const face = fonts.get(family);
+  let face;
+  if (standard(o.face)) {
+    const family =
+      (o.face === 'Times' ? 'TimesRoman' : o.face) +
+      (o.bold ? 'Bold' : '') +
+      (o.italic ? (o.face === 'Times' ? 'Italic' : 'Oblique') : '');
+    if (!fonts.has(family)) fonts.set(family, await doc.embedFont(StandardFonts[family]));
+    face = fonts.get(family);
+  }
   if (!o.transparent)
     page.drawRectangle({ x: o.x, y, width: o.w, height: o.h, color: rgbOf('#ffffff') });
-  let latin = true;
-  try {
-    face.encodeText(o.text.replace(/\n/g, ''));
-  } catch {
-    latin = false;
-  }
+  let latin = !!face;
+  if (face)
+    try {
+      face.encodeText(o.text.replace(/\n/g, ''));
+    } catch {
+      latin = false;
+    }
   if (latin) {
     const lines = o.text.split('\n');
     const width = Math.max(0.01, ...lines.map((line) => face.widthOfTextAtSize(line, o.size)));
@@ -170,10 +167,10 @@ async function drawText(doc, page, o, y, color, fonts) {
     page.pushOperators(popGraphicsState());
   } else {
     // Canvas text shaping supports Malayalam conjuncts and vowel signs.
-    const pad = o.size * 0.2,
+    const pad = o.size * 0.6,
       w = o.tw + pad * 2,
       h = o.th + pad * 2;
-    const canvas = canvasFor(w, h, Math.max(3, (3 * o.w) / o.tw, (3 * o.h) / o.th));
+    const canvas = canvasFor(w, h, Math.max(4, (4 * o.w) / o.tw, (4 * o.h) / o.th));
     try {
       const ctx = canvas.getContext('2d');
       ctx.scale(canvas.width / w, canvas.height / h);

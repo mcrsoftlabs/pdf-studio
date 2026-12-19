@@ -6,15 +6,15 @@ import {
   styleOf,
   readSelection,
   replaceLabel,
-  loadScriptFont,
   findOnPage,
   substitute,
   readImage,
   cleanImage,
   snap,
   paintGuides,
-} from '../editor/advanced.js';
-import { markup } from '../editor/toolbar.js?editor=7.1';
+} from '../editor/advanced.js?editor=7.2';
+import { fontControls, prepareFont, warmFonts } from '../editor/fonts.js';
+import { markup } from '../editor/toolbar.js?editor=7.2';
 
 import {
   bounds,
@@ -28,7 +28,7 @@ import {
   intersects,
   isLine,
   exportPdf,
-} from '../editor/objects.js';
+} from '../editor/objects.js?editor=7.2';
 
 // A previously installed PWA can return an older toolbar while the new
 // controller is taking over. Check before binding events or starting PDFium.
@@ -39,6 +39,8 @@ async function mountToolbar(root, file, signal) {
       '#ed-replacement',
       '#ed-remove-bg',
       '#ed-threshold',
+      '#ed-local-font',
+      '#ed-font-status',
       '#ed-image canvas',
       '#ed-guides',
       '#ed-italic',
@@ -49,7 +51,7 @@ async function mountToolbar(root, file, signal) {
   root.innerHTML = markup(file);
   if (ready()) return;
   try {
-    const fresh = await import('../editor/toolbar.js?editor=7.1&retry=1');
+    const fresh = await import('../editor/toolbar.js?editor=7.2&retry=1');
     signal.throwIfAborted();
     root.innerHTML = fresh.markup(file);
     if (ready()) return;
@@ -468,6 +470,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
   el('#ed-size').onchange = (e) => changeStyle('size', clamp(+e.target.value || 14, 4, 240));
   el('#ed-fill').onchange = (e) => changeStyle('transparent', e.target.checked);
 
+  const showFont = fontControls(el, signal);
   function textDialog(point) {
     if (drag || busy || !geo) return;
     const original = selectedWords.length > 0,
@@ -490,15 +493,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
     el('#ed-italic').checked = !!source.italic;
     el('#ed-fit').checked = original && selectedWords.every((w) => w.line === first.line);
     el('#ed-fit').closest('label').hidden = !el('#ed-fit').checked;
-    el('#ed-source').textContent = original
-      ? 'Detected: ' + fontInfo(first) + ' · Replacement font: ' + source.face
-      : '';
-    el('#ed-font').onchange = () => {
-      if (original)
-        el('#ed-source').textContent =
-          'Detected: ' + fontInfo(first) + ' · Replacement font: ' + el('#ed-font').value;
-    };
-
+    showFont(source, original ? 'Detected: ' + fontInfo(first) : '');
     el('#ed-ink').value = source.color;
     el('#ed-transparent').checked = source.transparent;
     el('#ed-dialog-hint').textContent = original
@@ -524,8 +519,13 @@ export async function mount({ root, file, signal, add, reload, go }) {
       color: el('#ed-ink').value,
       transparent: el('#ed-transparent').checked,
     };
+    try {
+      await prepareFont(options.face, options.bold, text);
+    } catch (err) {
+      el('#ed-font-status').textContent = err.message;
+      return;
+    }
     styles.text = options;
-    await loadScriptFont(text);
     if (signal.aborted || !dialog.open) return;
     const o = selectedWords.length
       ? replaceLabel(selectedWords, text, geo, options, el('#ed-fit').checked)
@@ -620,9 +620,17 @@ export async function mount({ root, file, signal, add, reload, go }) {
   };
   function copySelection() {
     if (!picked() && !selectedWords.length) return;
-    clipboard = picked()
-      ? { ...picked() }
-      : replaceLabel(selectedWords, readSelection(selectedWords), geo);
+    if (!picked()) {
+      const selection = selectedWords.slice();
+      const style = styleOf(selection[0]);
+      run('Copying text…', async () => {
+        const text = readSelection(selection);
+        await prepareFont(style.face, style.bold, text);
+        clipboard = replaceLabel(selection, text, geo, style);
+      });
+      return;
+    }
+    clipboard = { ...picked() };
     act('paste').disabled = false;
     status('Copied inside this PDF. Paste on this or another page.');
   }
@@ -792,7 +800,13 @@ export async function mount({ root, file, signal, add, reload, go }) {
         if (!groups.has(h.index)) groups.set(h.index, []);
         groups.get(h.index).push(h);
       }
-      await loadScriptFont(value);
+      const faces = new Map();
+      for (const h of targets) {
+        const style = h.group ? styleOf(h.group[0].word) : h.model.objects[h.object];
+        const key = style.face + '-' + style.bold;
+        if (!faces.has(key)) faces.set(key, prepareFont(style.face, style.bold, value + h.text));
+      }
+      await Promise.all(faces.values());
       const batch = [];
       for (const [idx, matches] of groups) {
         signal.throwIfAborted();
@@ -1176,6 +1190,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
 
   busy = false;
   await run('Opening PDF locally…', async () => {
+    warmFonts();
     const result = await request('open', { file: await file.arrayBuffer() });
     total = result.total;
     await render(0);
