@@ -208,7 +208,8 @@ function aiSettings() {
     notice(LOCAL.set('summary', e.target.value) ? 'Preference saved.' : 'Storage is unavailable.');
 }
 function about() {
-  main.innerHTML = `<div class="route-intro"><h1>About PDF Studio</h1><p>A browser workspace for private document processing.</p></div>
+  main.innerHTML = `<div class="route-intro"><h1>About PDF Studio</h1><p>A browser workspace for private document processing.<br>
+    Designed and Developed by <strong style="white-space: nowrap; color: var(--ink)">Mithun C Nair</strong></p></div>
     <div class="info-grid">
     <section class="panel"><h2>${icon('shield-check')} Your files</h2>
     <p>PDF operations run in this tab and local workers. No document uploads, tracking scripts or cloud AI services are used.</p>

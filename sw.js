@@ -1,6 +1,6 @@
 /* PDF Studio. Change VERSION on every deployment and refresh offline-assets.js for file changes. */
 importScripts('./offline-assets.js');
-const VERSION = 'v5';
+const VERSION = 'v6';
 const ROOT = new URL(self.registration.scope);
 const PREFIX = 'pdfstudio-' + encodeURIComponent(ROOT.pathname) + '-cache-';
 const CACHE = PREFIX + VERSION;
