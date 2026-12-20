@@ -17,14 +17,14 @@ import {
 
 const studio = {
   id: 'studio',
-  name: 'Studio',
+  name: 'PDF Reader',
   symbol: 'panels-top-left',
   tone: 'purple',
   accept: '.pdf',
-  description: 'Preview a PDF and choose a tool to begin.',
+  description: 'Read, bookmark, annotate and print PDFs on this device.',
 };
 function chooser(id) {
-  return `<select aria-label="Switch tool" id="tool-select"><option value="studio">Studio viewer</option>${categories
+  return `<select aria-label="Switch tool" id="tool-select"><option value="studio">PDF Reader</option>${categories
     .map(
       (c) =>
         `<optgroup label="${c}">${tools
@@ -122,6 +122,17 @@ export async function workspace({ main, id, signal, go, reload }) {
     if (module.empty) module.empty({ main, signal, reload });
     return;
   }
+  if (viewer) {
+    const { reader } = await import('./reader.js');
+    if (signal.aborted) return;
+    main.innerHTML =
+      head +
+      '<div id="reader"></div><details class="panel"><summary>Choose a tool</summary>' +
+      shortCuts() +
+      '</details>';
+    $('#tool-select').onchange = (e) => go(e.target.value);
+    return reader({ root: $('#reader'), file, signal, add, reload });
+  }
   if (module.mount) {
     main.innerHTML = head + '<div id="custom-tool"><p role="status">Preparing preview…</p></div>';
     $('#tool-select').onchange = (e) => go(e.target.value);
@@ -133,13 +144,9 @@ export async function workspace({ main, id, signal, go, reload }) {
     `<div id="operations" class="workspace ${preview ? '' : 'no-stage'}">
     <section class="panel file-panel"><div id="files"></div>
     ${preview ? '<div id="stage"></div>' : t.accept.startsWith('.jpg') ? '<img class="photo" alt="First image preview">' : '<div class="large-mark">' + toolIcon(t, 50) + '</div>'}</section>
-    <section class="panel options">${
-      viewer
-        ? shortCuts()
-        : `<h3>Tool settings</h3><p class="note">${esc(note)}</p>
+    <section class="panel options">${`<h3>Tool settings</h3><p class="note">${esc(note)}</p>
       <div id="form">${controls(module.fields)}<div id="extra"></div></div>
-      ${button('run', 'play', t.name, 'primary full')}`
-    }
+      ${button('run', 'play', t.name, 'primary full')}`}
     </section></div><div id="result"></div>`;
   $('#tool-select').onchange = (e) => go(e.target.value);
   listFiles($('#files'), t, reload, add);
@@ -180,7 +187,6 @@ export async function workspace({ main, id, signal, go, reload }) {
     $('.photo').src = image;
     signal.addEventListener('abort', () => URL.revokeObjectURL(image), { once: true });
   }
-  if (viewer) return;
   syncBrush(form, id);
   const run = $('#run');
   run.onclick = () => {

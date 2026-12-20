@@ -1,0 +1,307 @@
+#reader {
+  --rail: 166px;
+  --paper: #e4e7ef;
+  min-width: 0;
+  font-size: 13px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 15px;
+  overflow: hidden;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  height: clamp(560px, calc(100dvh - 236px), 1150px);
+  scroll-margin-top: 8px;
+}
+[data-theme='dark'] #reader,
+#reader.night {
+  --paper: #10121b;
+}
+#reader .rd-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  flex: none;
+}
+#reader .rd-line > * {
+  flex: none;
+  white-space: nowrap;
+}
+#reader .rd-line strong {
+  flex: 1;
+  min-width: 90px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#reader button,
+#reader select,
+#reader input {
+  min-height: 34px;
+  font-size: 13px;
+  padding: 6px 9px;
+  gap: 5px;
+  border-radius: 8px;
+  width: auto;
+}
+#reader button[aria-pressed='true'],
+#reader .rd-thumb.active {
+  color: var(--link);
+  background: var(--soft);
+  border-color: var(--accent);
+}
+#reader .rd-line input[type='number'] {
+  width: 64px;
+  text-align: center;
+}
+#reader .rd-line input[type='color'] {
+  width: 38px;
+  padding: 3px;
+}
+#reader .rd-line i {
+  height: 19px;
+  width: 1px;
+  background: var(--line);
+  margin: 0 2px;
+}
+#reader .rd-body {
+  display: flex;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+#reader aside {
+  position: relative;
+  width: var(--rail);
+  background: var(--surface);
+  overflow: auto;
+  flex: none;
+  scrollbar-width: thin;
+  padding: 10px;
+  border-right: 1px solid var(--line);
+  overscroll-behavior: contain;
+}
+#reader aside button {
+  display: block;
+  width: 100%;
+  margin-bottom: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#reader .rd-thumb {
+  height: 166px;
+  background: var(--shade);
+  border: 1px solid transparent;
+}
+#reader .rd-thumb span {
+  display: flex;
+  height: 126px;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+#reader .rd-thumb canvas {
+  max-height: 100%;
+  max-width: 100%;
+  box-shadow: 0 2px 5px #0002;
+}
+.rd-scroll {
+  flex: 1;
+  overflow: auto;
+  min-width: 0;
+  background: var(--paper);
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  scrollbar-width: thin;
+}
+.rd-sheets {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), 1fr);
+  gap: 14px;
+  margin: auto;
+  padding: 14px;
+  align-items: start;
+  box-sizing: border-box;
+}
+.rd-sheet {
+  position: relative;
+  aspect-ratio: var(--ratio, 0.707);
+  box-shadow: 0 2px 8px #15192926;
+  background: white;
+  color: #596175;
+  min-width: 0;
+}
+.rd-sheet::before {
+  content: attr(data-label);
+  position: absolute;
+  inset: 40% 0 auto;
+  text-align: center;
+}
+.rd-sheet canvas,
+.rd-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.night .rd-sheet canvas,
+.night aside canvas {
+  filter: invert(1) hue-rotate(180deg) brightness(0.86);
+}
+#reader .rd-layer {
+  user-select: none;
+  -webkit-user-select: none;
+  overflow: hidden;
+}
+#reader.marking .rd-layer {
+  touch-action: none;
+  cursor: crosshair;
+}
+#reader .rd-layer > * {
+  position: absolute;
+  pointer-events: none;
+}
+#reader .rd-layer button {
+  pointer-events: auto;
+  padding: 0;
+  min-height: 0;
+  border-radius: 4px;
+  background: #ffcc36;
+  color: #382c00;
+  line-height: 1;
+  border: 1px solid #be8217;
+}
+#reader .rd-status {
+  padding: 7px 12px;
+  line-height: 1.4;
+  color: var(--sub);
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+#reader:fullscreen,
+#reader.rd-wide {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  z-index: 500;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+}
+body:has(.rd-wide) {
+  overflow: hidden;
+}
+#reader dialog {
+  margin: auto;
+  max-height: 88dvh;
+  overflow: auto;
+}
+#reader dialog textarea,
+#reader dialog input {
+  display: block;
+  width: 100%;
+  margin: 12px 0;
+}
+#reader dialog .row {
+  flex-wrap: wrap;
+}
+#reader .rd-comments {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 6px 0;
+}
+@media (max-width: 760px) {
+  #reader {
+    height: 82dvh;
+    min-height: 490px;
+    border-radius: 10px;
+  }
+  #reader .rd-line {
+    padding: 6px;
+    gap: 4px;
+  }
+  #reader button,
+  #reader input,
+  #reader select {
+    min-height: 39px;
+  }
+  #reader aside {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 5;
+    box-shadow: 6px 0 25px #0002;
+  }
+  #reader .rd-line strong {
+    min-width: 74px;
+  }
+  #reader .rd-sheets {
+    gap: 6px;
+    padding: 6px;
+  }
+}
+.rd-print {
+  display: none;
+}
+@media print {
+  body:has(.rd-print) > *:not(.rd-print) {
+    display: none !important;
+  }
+  body:has(.rd-print) {
+    margin: 0 !important;
+    background: white !important;
+    overflow: visible !important;
+  }
+  .rd-print {
+    display: block;
+  }
+  .rd-print img {
+    display: block;
+    width: 100%;
+    height: 99vh;
+    object-fit: contain;
+    break-after: page;
+  }
+  .rd-print img:last-child {
+    break-after: auto;
+  }
+}
+#reader .rd-scroll {
+  position: relative;
+}
+#reader .rd-sheet[hidden],
+#reader aside[hidden] {
+  display: none;
+}
+#reader .rd-sheet canvas {
+  background: white;
+}
+@media (max-width: 760px) {
+  #reader aside {
+    position: absolute;
+  }
+}
+
+#reader .rd-sheet {
+  align-self: start;
+}
+#reader .rd-line button:focus-visible {
+  outline-offset: -2px;
+}
+@media (max-width: 420px) {
+  #reader .rd-line:first-child {
+    gap: 3px;
+  }
+  #reader .rd-line:first-child strong {
+    min-width: 28px;
+  }
+  #reader .rd-line:first-child button {
+    padding-inline: 7px;
+  }
+  #reader .rd-line:first-child button svg:not([data-r='close'] svg) {
+    display: none;
+  }
+}

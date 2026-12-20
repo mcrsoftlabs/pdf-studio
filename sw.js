@@ -22,6 +22,9 @@ const CORE = [
   'offline-assets.js',
 ];
 const OPTIONAL = [
+  'js/reader.js',
+  'js/reader-output.js',
+  'css/reader.css',
   'js/compression.js',
   'js/scanner.js',
   'js/print-layout.js',
