@@ -6,7 +6,7 @@ export function turn(page, angle) {
   if (angle) page.setRotation(PDFLib.degrees((page.getRotation().angle + angle + 360) % 360));
 }
 
-export async function compose({ cards, file, signal, report }, wholeFiles) {
+export async function compose({ cards, file, signal, report, extract }, wholeFiles) {
   requireThat(cards?.length, 'Add at least one page.');
   const output = await newPdf();
   const sources = new Map();
@@ -40,5 +40,5 @@ export async function compose({ cards, file, signal, report }, wholeFiles) {
   for (const page of result) output.addPage(page);
   signal?.throwIfAborted();
   report('Saving ' + result.length + ' pages…', 0.97);
-  return savePdf(file, wholeFiles ? 'merged' : 'organized', output);
+  return savePdf(file, wholeFiles ? 'merged' : extract ? 'extracted' : 'organized', output);
 }

@@ -849,3 +849,46 @@ dialog.pv-zoom {
     flex-wrap: wrap;
   }
 }
+
+/* Document tabs share a clipboard inside Organize PDF only. */
+.pv-docs,.pv-tabs,.pv-transfer {
+  display:flex;
+  gap:6px;
+  align-items:center;
+  margin-bottom:8px;
+}
+.pv-tabs,.pv-transfer {
+  overflow-x:auto;
+  scrollbar-width:thin;
+  overscroll-behavior-x:contain;
+}
+.pv-tabs {
+  position:relative;
+  flex:1;
+  margin:0;
+}
+.pv-tabs button span {
+  max-width:180px;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.pv-tabs button[aria-pressed=true],.pv-docs [data-do=openTabs] {
+  color:var(--pv-blue);
+  background:var(--pv-tint);
+  border-color:var(--pv-blue);
+}
+.pv-transfer select {
+  flex:none;
+  width:auto;
+  min-height:36px;
+  font-size:13px;
+}
+.pv-board[data-tool=organize] .pv-bar [data-do=copy] {width:auto;padding-inline:10px}
+@media(min-width:811px){
+  .pv-board[data-tool=organize]{--pv-height:clamp(640px,calc(100dvh - 185px),920px)}
+}
+@media(max-width:600px){
+  .pv-tabs button span{max-width:116px}
+  .pv-docs button,.pv-transfer button{min-height:40px;padding-inline:9px}
+  .pv-docs [data-do=openTabs] svg{display:none}
+}

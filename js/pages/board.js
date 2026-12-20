@@ -4,6 +4,8 @@ import {
   esc,
   clamp,
   checkFiles,
+  newPdf,
+  mobile,
   requireThat,
   parseRanges,
   LIMIT,
@@ -60,6 +62,25 @@ function markup(mode) {
     </div>
     <div class="pv-actions">
       ${
+        organize
+          ? `<div class="pv-docs">
+        ${button('openTabs', 'plus', 'Open PDFs in separate tabs', 'Open tabs')}
+        <div class="pv-tabs" role="group" aria-label="Open documents"></div>
+        ${button('closeTab', 'x', 'Close current tab')}
+      </div>
+      <div class="pv-transfer" role="group" aria-label="Manage selected pages">
+        ${button('clip', 'copy', 'Copy selected pages (Ctrl+C)', 'Copy')}
+        ${button('paste', '', 'Paste copied pages (Ctrl+V)', 'Paste')}
+        ${button('replace', 'replace', 'Replace selected pages with copied pages', 'Replace')}
+        ${button('blank', 'plus', 'Insert blank page', 'Blank page')}
+        ${button('extract', 'download', 'Extract selected pages as PDF', 'Extract')}
+        <select aria-label="Insert pasted or blank pages" class="pv-where"><option value="after">Insert after</option><option value="before">Insert before</option></select>
+        <select aria-label="Blank page size" class="pv-size"><option value="match">Match page</option><option value="portrait">A4 portrait</option><option value="landscape">A4 landscape</option></select>
+      </div>`
+          : ''
+      }
+
+      ${
         sort || rotate
           ? `<div class="pv-bar">
         ${sort ? `<div class="pv-set">${tools.map((args) => button(...args)).join('')}</div><i></i>` : ''}
@@ -67,7 +88,7 @@ function markup(mode) {
           ${button('ccw', 'rotate-ccw', 'Rotate left 90°', rotate ? 'Left 90°' : '')}
           ${rotate ? button('half', 'refresh-cw', 'Rotate 180°', '180°') : ''}
           ${button('cw', 'rotate-cw', 'Rotate right 90°', rotate ? 'Right 90°' : '')}
-          ${organize ? button('copy', 'copy', 'Duplicate selected') : ''}
+          ${organize ? button('copy', 'copy', 'Duplicate selected', 'Duplicate') : ''}
         </div><i></i>
         <div class="pv-set">${button('undo', 'undo-2', 'Undo')}${button('redo', 'redo-2', 'Redo')}</div>
         ${organize ? button('order', 'list-ordered', 'Custom page order', 'Order') : ''}
@@ -157,7 +178,7 @@ export async function mountBoard({ root, file, signal, go, reload, stage }, mode
   const board = el('.pv-board'),
     grid = el('.pv-grid'),
     range = el('.pv-range'),
-    output = el('select'),
+    output = split ? el('select') : null,
     pager = el('.pv-pager input');
   const zoom = el('.pv-zoom'),
     screen = el('.pv-screen'),
@@ -166,7 +187,7 @@ export async function mountBoard({ root, file, signal, go, reload, stage }, mode
     tip = el('.pv-note span'),
     status = el('.pv-selected');
   const preview = new Preview(root, signal);
-  const undo = [],
+  let undo = [],
     redo = [];
   let items = [],
     sources = [],
@@ -180,6 +201,10 @@ export async function mountBoard({ root, file, signal, go, reload, stage }, mode
     pageGroups = new Map(),
     zoomFactor = 1,
     drag;
+  const tabs = [{ name: file?.name || 'Document' }],
+    maxTabs = mobile ? 4 : 8;
+  let tab = 0,
+    clipboard = [];
   const id = () => ++nextId;
   const active = () => items.find((c) => c.id === focus);
   const position = () => items.findIndex((c) => c.id === focus);
@@ -193,7 +218,11 @@ export async function mountBoard({ root, file, signal, go, reload, stage }, mode
   const hint = () => {
     if (reader) return 'Choose a thumbnail, then open the page.';
     if (merge) return 'Drag to reorder files. Rotation applies to every page in a selected file.';
-    if (organize) return 'Drag pages to reorder. Use the checkboxes to move several pages together.';
+    if (organize)
+      return clipboard.length
+        ? count(clipboard.length, 'page') +
+            ' copied. Select a destination, then Paste or Replace. Save PDF exports this tab only.'
+        : 'Drag to reorder. Open tabs for separate PDFs or Add PDF to append. Copy pages to paste or replace across tabs.';
     if (rotate) return 'Choose pages, then apply a turn. Unselected pages keep their orientation.';
     if (output.value === 'ranges')
       return 'Separate groups with commas. For example, 1-3, 4-6 makes two PDFs.';
@@ -278,15 +307,27 @@ export async function mountBoard({ root, file, signal, go, reload, stage }, mode
       if (!split) {
         btn('undo').disabled = !undo.length;
         btn('redo').disabled = !redo.length;
-        for (const id of ['ccw', 'cw', 'half', 'copy', 'delete']) if (btn(id)) btn(id).disabled = none;
+        for (const id of ['ccw', 'cw', 'half', 'copy', 'delete'])
+          if (btn(id)) btn(id).disabled = none;
       }
       if (sort) {
         const anyBefore = first > 0 || items.slice(0, last).some((c) => !selected.has(c.id));
         const anyAfter = items.slice(first + 1).some((c) => !selected.has(c.id));
         for (const [id] of tools)
-          btn(id).disabled = none || (['first', 'left', 'up'].includes(id) ? !anyBefore : !anyAfter);
+          btn(id).disabled =
+            none || (['first', 'left', 'up'].includes(id) ? !anyBefore : !anyAfter);
       }
-      if (organize) btn('order').disabled = !items.length;
+      if (organize) {
+        btn('order').disabled = !items.length;
+        btn('clip').disabled = btn('extract').disabled = none;
+        btn('paste').disabled = !clipboard.length;
+        btn('replace').disabled = none || !clipboard.length;
+        btn('closeTab').disabled = tabs.length === 1;
+        btn('openTabs').disabled = tabs.length >= maxTabs;
+        $('span', btn('paste')).textContent = clipboard.length
+          ? 'Paste (' + clipboard.length + ')'
+          : 'Paste';
+      }
     }
     btn('save').disabled =
       busy ||
@@ -322,6 +363,17 @@ export async function mountBoard({ root, file, signal, go, reload, stage }, mode
   }
 
   function paint(follow = false) {
+    if (organize) {
+      const strip = el('.pv-tabs');
+      strip.innerHTML = tabs
+        .map(
+          (t, i) =>
+            `<button type="button" data-tab="${i}" aria-pressed="${i === tab}" title="${esc(t.name)}"><span>${i + 1}. ${esc(t.name)}</span></button>`
+        )
+        .join('');
+      const current = strip.children[tab];
+      strip.scrollLeft = current.offsetLeft - (strip.clientWidth - current.offsetWidth) / 2;
+    }
     if (!reader) state.files = sources.map((s) => s.file);
     grid.innerHTML = items
       .map((card, i) => {
@@ -429,13 +481,14 @@ export async function mountBoard({ root, file, signal, go, reload, stage }, mode
     syncRange();
     sync();
   }
-  function change(next, focusId = focus, ids = selected) {
+  function change(next, focusId = focus, ids = selected, nextSources = sources) {
     if (next.length > LIMIT.pages) {
       notice('This device supports up to ' + LIMIT.pages + ' items at once.');
       return;
     }
     remember();
     items = next;
+    sources = nextSources;
     selected = ids;
     if (focusId !== focus) page = 1;
     anchor = focus = focusId;
@@ -527,6 +580,7 @@ export async function mountBoard({ root, file, signal, go, reload, stage }, mode
       requireThat(files.every(isPdf), 'Choose PDF files.');
       requireThat(sort || files.length === 1, 'Choose one PDF.');
       let src = append ? [...sources] : [];
+      if (organize) checkMemory(files);
       checkFiles([...src.map((s) => s.file), ...files]);
       let start = src.reduce((n, s) => n + s.count, 0);
       const additions = [];
@@ -546,7 +600,12 @@ export async function mountBoard({ root, file, signal, go, reload, stage }, mode
         const length = merge ? 1 : source.count;
         for (let p = 1; p <= length; p++) additions.push({ id: id(), source, page: p, angle: 0 });
       }
-      if (append && items.length) {
+      if (organize)
+        requireThat(
+          (append ? items.length : 0) + additions.length <= LIMIT.pages,
+          'Too many pages in this tab.'
+        );
+      if (append && (items.length || organize)) {
         // Keep file references bounded even after repeated removes and imports.
         const held = new Set([...src, ...undo.flatMap((entry) => entry.sources)]);
         const bytes = [...held].reduce((n, s) => n + s.file.size, 0);
@@ -554,6 +613,7 @@ export async function mountBoard({ root, file, signal, go, reload, stage }, mode
         remember();
       } else undo.length = redo.length = 0;
       resetOutput();
+      if (organize && !initial && !sources.length) tabs[tab].name = files[0].name;
       sources = src;
       items = append ? [...items, ...additions] : additions;
       focus = anchor = reader ? items[stage.index].id : additions[0].id;
@@ -575,7 +635,153 @@ export async function mountBoard({ root, file, signal, go, reload, stage }, mode
     paint(true);
   }
 
-  function save() {
+  // Each tab owns its page order and histories. Shared files are read-only.
+  function checkMemory(extra) {
+    const held = new Set([...extra, ...clipboard.map((c) => c.source.file)]);
+    for (const entry of [...tabs.filter((_, i) => i !== tab), { sources, undo, redo }]) {
+      for (const version of [entry, ...entry.undo, ...entry.redo])
+        for (const s of version.sources) held.add(s.file);
+    }
+    checkFiles([...held]);
+  }
+  function activate(i, closing = false) {
+    if (busy || state.busy || drag || signal.aborted || (!closing && i === tab)) return;
+    if (!closing) Object.assign(tabs[tab], snapshot(), { undo, redo });
+    tab = i;
+    const t = tabs[tab];
+    ({ items, sources, focus, page, undo, redo } = t);
+    selected = new Set(t.selected);
+    anchor = focus;
+    el('.pv-order').hidden = true;
+    resetOutput();
+    paint(true);
+  }
+  if (organize)
+    el('.pv-tabs').onclick = (e) => {
+      const target = e.target.closest('[data-tab]');
+      if (target) activate(+target.dataset.tab);
+    };
+  async function openTabs(files) {
+    if (!files.length || busy || state.busy || signal.aborted) return;
+    busy = board.inert = true;
+    try {
+      requireThat(
+        tabs.length + files.length <= maxTabs,
+        'Open up to ' + maxTabs + ' tabs on this device.'
+      );
+      requireThat(files.every(isPdf), 'Choose PDF files.');
+      checkMemory(files);
+      const pending = [];
+      for (const f of files) {
+        const source = { file: f, id: id(), start: 0 };
+        tip.textContent = 'Opening ' + f.name + '…';
+        source.count = await preview.count(source);
+        signal.throwIfAborted();
+        requireThat(
+          source.count > 0 && source.count <= LIMIT.pages,
+          'Choose a PDF with 1–' + LIMIT.pages + ' pages.'
+        );
+        const cards = Array.from({ length: source.count }, (_, i) => ({
+          id: id(),
+          source,
+          page: i + 1,
+          angle: 0,
+        }));
+        pending.push({
+          name: f.name,
+          items: cards,
+          sources: [source],
+          focus: cards[0].id,
+          selected: [cards[0].id],
+          page: 1,
+          undo: [],
+          redo: [],
+        });
+      }
+      const first = tabs.length;
+      tabs.push(...pending);
+      busy = false;
+      activate(first);
+    } catch (e) {
+      error(errorText(e));
+    } finally {
+      busy = board.inert = false;
+    }
+  }
+  function closeTab() {
+    if (tabs.length < 2 || drag || state.busy) return;
+    if (!confirm('Close ' + tabs[tab].name + '? Any unsaved changes in this tab will be lost.'))
+      return;
+    tabs.splice(tab, 1);
+    activate(Math.min(tab, tabs.length - 1), true);
+  }
+  function copyPages() {
+    if (!selected.size) return;
+    clipboard = numbered();
+    sync();
+    notice(count(clipboard.length, 'page') + ' copied');
+  }
+  function insert(cards, replace = false) {
+    if (!cards.length || (replace && !selected.size)) return;
+    const next = replace ? items.filter((c) => !selected.has(c.id)) : items.slice();
+    if (next.length + cards.length > LIMIT.pages)
+      return notice('Page limit reached. Extract a smaller document.');
+    const src = sources.slice();
+    let start = src.reduce((n, s) => n + s.count, 0);
+    // Rebase source numbers for the destination's custom Order field.
+    const copies = cards.map((c) => {
+      let source = src.find((s) => s.file === c.source.file);
+      if (!source) {
+        source = { ...c.source, start };
+        start += source.count;
+        src.push(source);
+      }
+      return { ...c, source, id: id() };
+    });
+    const first = items.findIndex((c) => selected.has(c.id));
+    const last = items.findLastIndex((c) => selected.has(c.id));
+    const before = el('.pv-where').value === 'before';
+    if (replace && last - first + 1 !== selected.size && copies.length !== selected.size) {
+      return notice('Select consecutive pages or copy one replacement for each selected page.');
+    }
+    if (replace && copies.length === selected.size) {
+      let k = 0;
+      next.splice(0, next.length, ...items.map((c) => (selected.has(c.id) ? copies[k++] : c)));
+    } else {
+      const at = replace ? first : first < 0 ? items.length : before ? first : last + 1;
+      next.splice(at, 0, ...copies);
+    }
+    change(next, copies[0].id, new Set(copies.map((c) => c.id)), src);
+  }
+  async function blankPage() {
+    if (busy || state.busy) return;
+    busy = board.inert = true;
+    try {
+      const size = el('.pv-size').value;
+      const c = active();
+      let dims = size === 'landscape' ? [841.89, 595.28] : [595.28, 841.89];
+      if (size === 'match' && c) {
+        dims = await preview.access(c.source, async (pdf) => {
+          const p = await pdf.getPage(c.page);
+          const v = p.getViewport({ scale: 1, rotation: (p.rotate + c.angle) % 360 });
+          return [v.width, v.height];
+        });
+      }
+      const doc = await newPdf();
+      doc.addPage(dims);
+      const file = new File([await doc.save()], 'Blank page.pdf', { type: 'application/pdf' });
+      signal.throwIfAborted();
+      checkMemory([file]);
+      insert([{ source: { file, id: id(), count: 1 }, page: 1, angle: 0 }]);
+    } catch (e) {
+      error(errorText(e));
+    } finally {
+      busy = board.inert = false;
+      sync();
+    }
+  }
+
+  function save(extract = false) {
     if (btn('save').disabled) return;
     if (reader) {
       const index = position();
@@ -583,12 +789,21 @@ export async function mountBoard({ root, file, signal, go, reload, stage }, mode
       stage.go(index);
       return;
     }
-    const cards = items.slice();
+    const cards = extract ? numbered() : items.slice();
+    if (!cards.length) return;
     const files = merge ? cards.map((c) => c.source.file) : sources.map((s) => s.file);
     const options = split ? { mode: output.value, pages: range.value.trim() } : {};
     execute(
       async (report, jobSignal) => {
-        const out = await run({ file: files[0], files, cards, options, signal: jobSignal, report });
+        const out = await run({
+          file: files[0],
+          files,
+          cards,
+          options,
+          extract,
+          signal: jobSignal,
+          report,
+        });
         jobSignal.throwIfAborted();
         if (out?.blob?.size) download(out);
         return out;
@@ -625,11 +840,20 @@ export async function mountBoard({ root, file, signal, go, reload, stage }, mode
     { once: true }
   );
   const actions = {
+    openTabs: () => chooseFiles('.pdf', true, openTabs),
+    closeTab,
+    clip: copyPages,
+    paste: () => insert(clipboard),
+    replace: () => insert(clipboard, true),
+    blank: blankPage,
+    extract: () => save(true),
     add: () => chooseFiles('.pdf', sort, (files) => load(files)),
     clear: () => {
       if (
-        !items.length ||
-        confirm('Clear the current selection and all changes? Your original PDFs are kept.')
+        (!items.length && tabs.length === 1) ||
+        confirm(
+          'Clear all open tabs, the current selection and all changes? Your original PDFs are kept.'
+        )
       ) {
         state.files = [];
         state.output = null;
@@ -664,7 +888,7 @@ export async function mountBoard({ root, file, signal, go, reload, stage }, mode
   };
   for (const b of $$('[data-do]', root))
     b.onclick = () => {
-      if (busy || signal.aborted) return;
+      if (busy || signal.aborted || (state.busy && !reader)) return;
       const action = b.dataset.do;
       if (actions[action]) actions[action]();
       else move(action);
@@ -759,6 +983,7 @@ export async function mountBoard({ root, file, signal, go, reload, stage }, mode
       if (
         signal.aborted ||
         busy ||
+        drag ||
         state.busy ||
         e.target.matches('input,select,textarea,[contenteditable]')
       )
@@ -770,7 +995,16 @@ export async function mountBoard({ root, file, signal, go, reload, stage }, mode
         if (key === 'arrowleft') jump(current() - 1);
         else if (key === 'arrowright') jump(current() + 1);
         else return;
-      } else if (!reader && control && key === 'a') {
+      } else if (
+        organize &&
+        control &&
+        key === 'c' &&
+        selected.size &&
+        !window.getSelection()?.toString()
+      )
+        copyPages();
+      else if (organize && control && key === 'v' && clipboard.length) insert(clipboard);
+      else if (!reader && control && key === 'a') {
         if (!allSelected()) toggleAll();
       } else if (!reader && !split && control && key === 'z') {
         if (e.shiftKey) restore(redo, undo);
