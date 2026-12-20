@@ -22,7 +22,7 @@ const groups = {
       'orange',
     ],
     ['excel-to-pdf', 'Excel to PDF', 'Convert worksheets into PDF tables.', 'sheet', 'green'],
-    ['jpg-to-pdf', 'JPG to PDF', 'Combine JPG, PNG, or WebP images.', 'image', 'purple'],
+    ['jpg-to-pdf', 'Image to PDF', 'Combine JPG, PNG, or WebP images.', 'image', 'purple'],
     ['html-to-pdf', 'HTML to PDF', 'Capture the content of an HTML file.', 'code-xml', 'orange'],
     ['scan', 'Scan to PDF', 'Detect edges, straighten photos and reduce shadows.', 'scan-line', 'teal'],
   ],
@@ -36,7 +36,7 @@ const groups = {
       'orange',
     ],
     ['pdf-to-excel', 'PDF to Excel', 'Extract rows of data to XLSX.', 'table-2', 'green'],
-    ['pdf-to-jpg', 'PDF to JPG', 'Save pages as high-quality images.', 'file-image', 'purple'],
+    ['pdf-to-jpg', 'PDF to Image', 'Save pages as high-quality JPG images.', 'file-image', 'purple'],
     [
       'pdf-to-markdown',
       'PDF to Markdown',
@@ -86,6 +86,15 @@ export const tools = Object.entries(groups).flatMap(([category, list]) =>
   }))
 );
 export const byId = (id) => tools.find((tool) => tool.id === id);
+// Prioritize the All tools view without changing category or menu order.
+const first = [
+  'compress', 'organize', 'merge', 'split', 'edit',
+  'pdf-to-word', 'pdf-to-excel', 'pdf-to-jpg', 'jpg-to-pdf',
+];
+export const allTools = [
+  ...first.map(byId),
+  ...tools.filter((tool) => !first.includes(tool.id)),
+];
 export const workflowIds = [
   'rotate',
   'organize',

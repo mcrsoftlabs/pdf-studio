@@ -1,7 +1,7 @@
 import '../version.js';
 import { $, $$, LOCAL, ROOT, esc, errorText } from './core.js';
 import { icon } from './icons.js';
-import { tools, categories, byId } from './catalog.js';
+import { tools, allTools, categories, byId } from './catalog.js';
 import { state, button, notice, chooseFiles, acceptBatch, toolIcon } from './ui.js';
 import { workspace } from './studio.js';
 import { workflows } from './workflows.js';
@@ -118,7 +118,7 @@ function home() {
   const render = () => {
     const q = query.trim().toLowerCase();
     faster.hidden = Boolean(q) || filter !== 'All';
-    const list = tools.filter(
+    const list = (filter === 'All' ? allTools : tools).filter(
       (t) =>
         (filter === 'All' ||
           filter === t.category ||
