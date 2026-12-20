@@ -21,7 +21,7 @@ const groups = {
       'crop',
       'blue',
     ],
-    ['compress', 'Compress PDF', 'Compress to a target size in KB or MB.', 'minimize-2', 'red'],
+    ['compress', 'Compress PDF', 'Reduce one PDF or a batch to a target size.', 'minimize-2', 'red'],
     ['pdf-a', 'PDF to PDF/A', 'Prepare a copy for long-term storage.', 'file-check-2', 'indigo'],
     ['repair', 'Repair PDF', 'Recover a damaged PDF file.', 'wrench', 'orange'],
     ['page-numbers', 'Page numbers', 'Add numbering to your pages.', 'hash', 'blue'],
@@ -137,7 +137,7 @@ export const tools = Object.entries(groups).flatMap(([category, list]) =>
     tone,
     category,
     accept: types[id] || '.pdf',
-    multi: ['merge', 'organize', 'compare', 'jpg-to-pdf', 'scan'].includes(id),
+    multi: ['compress', 'merge', 'organize', 'compare', 'jpg-to-pdf', 'scan'].includes(id),
   }))
 );
 export const byId = (id) => tools.find((tool) => tool.id === id);

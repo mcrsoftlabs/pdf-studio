@@ -16,6 +16,7 @@ import {
   tick,
   requireThat,
 } from '../core.js';
+import { smartPanel, processPDFs, monochrome } from '../compression.js';
 import { choose, field, number } from '../fields.js';
 import { rewrite } from '../qpdf.js';
 
@@ -36,6 +37,15 @@ export const fields = [
     balanced: 'Balanced • image pages',
     strong: 'Smallest • image pages',
   }),
+  choose('resolution', 'Resolution', { width: 'Custom width', dpi: 'DPI • physical page size' }),
+  choose(
+    'dpi',
+    'DPI',
+    { 72: '72 DPI', 96: '96 DPI', 150: '150 DPI', 200: '200 DPI', 300: '300 DPI' },
+    '150'
+  ),
+  choose('tone', 'Color mode', { color: 'Color', gray: 'Grayscale', bw: 'Black & white • 1 bit' }),
+  field('threshold', 'Black & white threshold', 'range', 165, { min: 40, max: 240, step: 1 }),
   field('widthPx', 'Custom Width (px)', 'range', 1400, { min: 400, max: 3000, step: 10 }),
   field('jpegPct', 'Image Quality (%)', 'range', 65, { min: 10, max: 100, step: 1 }),
   field('force', 'Allow larger output (force save)', 'checkbox', false),
@@ -45,16 +55,25 @@ export const fields = [
   field('preserve', 'Preserve text clarity', 'checkbox', true),
   field('auto', 'Auto adjust image quality', 'checkbox', true),
   number('quality', 'Fixed JPEG quality (%)', 75, 15, 98),
+  field('strip', 'Remove document metadata (Info & XMP)', 'checkbox', false),
 ];
 export const note =
-  'Choose a portal upload limit or use a standard compression mode. Targets are best effort.';
+  'Add PDFs for a batch ZIP. Target size applies to each file and is best effort.';
 const human = (n) => (n >= 1e6 ? (n / 1e6).toFixed(2) + ' MB' : (n / 1000).toFixed(2) + ' KB');
-export function setup({ form, file, stage, signal }) {
+export function setup({ form, file, files, stage, signal, extra }) {
   const control = (k) => form.querySelector('[data-key="' + k + '"]');
   const meta = document.createElement('dl');
   meta.className = 'target-meta';
   meta.innerHTML =
-    '<dt>Original size</dt><dd>' + human(file.size) + '</dd><dt>Total pages</dt><dd>…</dd>';
+    (files.length > 1
+      ? '<dt>Batch · ' +
+        files.length +
+        ' PDFs</dt><dd>' +
+        human(files.reduce((n, f) => n + f.size, 0)) +
+        '</dd><dt>First PDF</dt><dd>'
+      : '<dt>Original size</dt><dd>') +
+    human(file.size) +
+    '</dd><dt>Total pages</dt><dd>…</dd>';
   form.prepend(meta);
   stage.ready.then(() => {
     if (!signal.aborted) meta.lastChild.textContent = stage.pdf?.numPages ?? '—';
@@ -87,9 +106,18 @@ export function setup({ form, file, stage, signal }) {
   const panel = document.createElement('div');
   panel.className = 'manual-compress';
   panel.innerHTML =
-    '<strong>Manual Settings</strong><p class="note">Rasterize: set Width (px) and Quality (%)</p>';
+    '<strong>Manual Settings</strong><p class="note">Render pages as images at a custom width or DPI.</p>';
   control('level').parentElement.after(panel);
-  for (const key of ['widthPx', 'jpegPct', 'force', 'native']) {
+  for (const key of [
+    'resolution',
+    'widthPx',
+    'dpi',
+    'tone',
+    'threshold',
+    'jpegPct',
+    'force',
+    'native',
+  ]) {
     const c = control(key);
     panel.append(c.parentElement);
     if (c.type === 'range') {
@@ -101,6 +129,16 @@ export function setup({ form, file, stage, signal }) {
   }
   function toggle() {
     panel.hidden = control('level').value !== 'manual';
+    const dpi = control('resolution').value === 'dpi',
+      bw = control('tone').value === 'bw';
+    for (const [key, show] of Object.entries({
+      widthPx: !dpi,
+      dpi,
+      threshold: bw,
+      jpegPct: !bw,
+      native: control('tone').value === 'color',
+    }))
+      control(key).closest('label').hidden = !show;
     const enabled = control('level').value === 'target';
     group.hidden = !enabled;
     for (const key of ['custom', 'quality', 'preserve', 'auto']) {
@@ -117,13 +155,14 @@ export function setup({ form, file, stage, signal }) {
           : 'Image-only output loses text selection, links and interactive forms.') +
         ' 1 KB = 1,000 bytes.'
       : !panel.hidden
-        ? 'Rasterized pages lose selectable text, form controls and links. Oversized canvases are capped on this device.'
+        ? 'Image pages lose selectable text, forms and links. Device limits may lower resolution. Enable force save to keep larger conversions.'
         : control('level').value === 'lossless'
           ? 'Keeps selectable text and forms.'
           : 'Pages become images. Links and text selection are lost.';
   }
   form.addEventListener('change', toggle);
   toggle();
+  smartPanel({ form, files, signal, extra, stage, fields, run });
 }
 function eligible(stream) {
   const { PDFName, PDFRawStream } = PDFLib;
@@ -366,7 +405,10 @@ async function target(job) {
     kind;
   return best;
 }
-export async function run(job) {
+export function run(job) {
+  return processPDFs(job, compressOne);
+}
+async function compressOne(job) {
   const level = job.options.level;
   if (level === 'manual') return manual(job);
   if (level === 'target') return target(job);
@@ -399,6 +441,10 @@ async function manual(job) {
     Number.isInteger(width) && width >= 400 && width <= 3000 && quality >= 10 && quality <= 100,
     'Check width and JPEG quality.'
   );
+  const dpi = o.resolution === 'dpi' ? Number(o.dpi) : 0;
+  if (o.resolution === 'dpi')
+    requireThat([72, 96, 150, 200, 300].includes(dpi), 'Choose a supported DPI.');
+  const tone = o.tone || 'color';
   const out = await newPdf();
   let used = 0,
     capped = false;
@@ -408,9 +454,16 @@ async function manual(job) {
       job.report('Rasterizing ' + n + ' / ' + pdf.numPages, (n - 1) / pdf.numPages);
       const p = await pdf.getPage(n),
         v = p.getViewport({ scale: 1 });
-      const { canvas } = await render(p, (width + 0.001) / v.width);
+      const scale = dpi ? dpi / 72 : width / v.width;
+      const { canvas } = await render(p, scale + 0.000001);
       try {
-        capped ||= canvas.width < width;
+        capped ||= canvas.width + 1 < v.width * scale;
+        if (tone !== 'color') {
+          used += await monochrome(out, canvas, v, o);
+          requireThat(used < LIMIT.bytes, 'Reduce the resolution.');
+          await tick();
+          continue;
+        }
         const data = await bytes(await toBlob(canvas, 'image/jpeg', quality / 100));
         requireThat(
           (used += data.length) < LIMIT.bytes,
@@ -429,12 +482,12 @@ async function manual(job) {
   const rendered = result.blob.size;
   let method =
     'Rasterized at ' +
-    width +
-    ' px and ' +
-    quality +
-    '% JPEG quality.' +
+    (dpi ? dpi + ' DPI' : width + ' px') +
+    (tone === 'bw'
+      ? ' · Black & white.'
+      : (tone === 'gray' ? ' · Grayscale' : '') + ' · ' + quality + '% JPEG quality.') +
     (capped ? ' Device size caps applied.' : '');
-  if (rendered > file.size && o.native) {
+  if (rendered > file.size && o.native && tone === 'color') {
     try {
       const native = await rewrite(job, 'compress', 'compressed');
       if (native.blob.size < rendered) {

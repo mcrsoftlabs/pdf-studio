@@ -143,6 +143,7 @@ export async function execute(action, go, signal) {
     requireThat(out?.blob?.size, 'The tool produced an empty file.');
     state.output = out;
     showOutput(host, out, go);
+    out.review?.(host);
   } catch (e) {
     host.innerHTML =
       '<div class="warning" role="alert">' +
