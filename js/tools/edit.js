@@ -12,9 +12,9 @@ import {
   cleanImage,
   snap,
   paintGuides,
-} from '../editor/advanced.js?editor=8.0';
+} from '../editor/advanced.js';
 import { fontControls, prepareFont, warmFonts, restoreFonts } from '../editor/fonts.js';
-import { markup } from '../editor/toolbar.js?editor=8.0';
+import { markup } from '../editor/toolbar.js';
 
 import {
   bounds,
@@ -28,7 +28,7 @@ import {
   intersects,
   isLine,
   exportPdf,
-} from '../editor/objects.js?editor=8.0';
+} from '../editor/objects.js';
 
 // A previously installed PWA can return an older toolbar while the new
 // controller is taking over. Check before binding events or starting PDFium.
@@ -52,7 +52,7 @@ async function mountToolbar(root, file, signal) {
   root.innerHTML = markup(file);
   if (ready()) return;
   try {
-    const fresh = await import('../editor/toolbar.js?editor=8.0&retry=1');
+    const fresh = await import('../editor/toolbar.js?retry=1');
     signal.throwIfAborted();
     root.innerHTML = fresh.markup(file);
     if (ready()) return;

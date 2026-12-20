@@ -1,5 +1,5 @@
 import { canvasFor, clamp, mobile, requireThat } from '../core.js';
-import { label, placed } from './objects.js?editor=8.0';
+import { label, placed } from './objects.js';
 import { detectedFace } from './fonts.js';
 
 // Text coordinates in PDFium are baseline origins. Map our upright text box

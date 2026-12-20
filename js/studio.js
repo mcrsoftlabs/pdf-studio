@@ -182,7 +182,7 @@ export async function workspace({ main, id, signal, go, reload }) {
   if (module.setup) {
     run.disabled = id === 'forms';
     try {
-      await module.setup({ file, form, extra, signal });
+      await module.setup({ file, files, form, extra, stage, signal });
       run.disabled = false;
     } catch (e) {
       extra.textContent = errorText(e);

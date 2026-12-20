@@ -26,7 +26,7 @@ export async function pictures(job, process) {
     job.report('Processing image ' + (i + 1), i / job.files.length);
     const c = await imageCanvas(file);
     try {
-      if (process) process(c, o);
+      if (process) process(c, o, file);
       const data = await bytes(await toBlob(c, 'image/jpeg', +o.quality));
       requireThat((used += data.length) <= LIMIT.bytes, 'Use fewer images in this batch.');
       const image = await pdf.embedJpg(data);

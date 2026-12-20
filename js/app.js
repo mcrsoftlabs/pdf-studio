@@ -1,3 +1,4 @@
+import '../version.js';
 import { $, $$, LOCAL, ROOT, esc, errorText } from './core.js';
 import { icon } from './icons.js';
 import { tools, categories, byId } from './catalog.js';
@@ -208,7 +209,7 @@ function aiSettings() {
     notice(LOCAL.set('summary', e.target.value) ? 'Preference saved.' : 'Storage is unavailable.');
 }
 function about() {
-  main.innerHTML = `<div class="route-intro"><h1>PDF Studio v8.0</h1><p>A browser workspace for private document processing.<br>
+  main.innerHTML = `<div class="route-intro"><h1>PDF Studio v${globalThis.PDFSTUDIO_VERSION}</h1><p>A browser workspace for private document processing.<br>
     Designed and Developed by <strong style="white-space: nowrap; color: var(--ink)">Mithun C Nair</strong></p></div>
     <div class="info-grid">
     <section class="panel"><h2>${icon('shield-check')} Your files</h2>
@@ -293,7 +294,7 @@ async function route() {
       a.scrollIntoView({ inline: 'nearest', block: 'nearest' });
     } else a.removeAttribute('aria-current');
   }
-  document.title = (tool?.name || $('nav [aria-current]').textContent) + ' · PDF Studio';
+  document.title = (tool?.name || $('nav [aria-current]').textContent) + ' · PDF Studio v'+globalThis.PDFSTUDIO_VERSION;
   window.scrollTo(0, 0);
   main.replaceChildren();
   try {

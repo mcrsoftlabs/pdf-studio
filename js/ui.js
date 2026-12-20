@@ -97,7 +97,7 @@ export function listFiles(host, t, rerender, add) {
 }
 export function showOutput(host, out, go) {
   host.innerHTML = `<div class="done"><strong>${icon('circle-check')} Ready to download</strong>
-    <div class="output-name">${esc(out.name)} · ${sizeOf(out.blob.size)}</div>
+    <div class="output-name">${esc(out.name)} · ${esc(out.displaySize || sizeOf(out.blob.size))}</div>
     ${out.message ? '<p>' + esc(out.message) + '</p>' : ''}
     <div class="row">${button('save-output', 'download', 'Download', 'primary')}
     ${out.blob.type === 'application/pdf' ? button('reuse', 'arrow-right', out.name.endsWith('-protected.pdf') ? 'Open in Unlock PDF' : 'Use in Studio') : ''}</div>

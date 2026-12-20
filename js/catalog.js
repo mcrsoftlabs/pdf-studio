@@ -7,7 +7,7 @@ const groups = {
     ['organize', 'Organize PDF', 'Arrange, add, rotate, or remove pages.', 'layout-grid', 'purple'],
   ],
   Optimize: [
-    ['compress', 'Compress PDF', 'Reduce the size of your PDF.', 'minimize-2', 'red'],
+    ['compress', 'Compress PDF', 'Compress to a target size in KB or MB.', 'minimize-2', 'red'],
     ['pdf-a', 'PDF to PDF/A', 'Prepare a copy for long-term storage.', 'file-check-2', 'indigo'],
     ['repair', 'Repair PDF', 'Recover a damaged PDF file.', 'wrench', 'orange'],
     ['page-numbers', 'Page numbers', 'Add numbering to your pages.', 'hash', 'blue'],
@@ -24,7 +24,7 @@ const groups = {
     ['excel-to-pdf', 'Excel to PDF', 'Convert worksheets into PDF tables.', 'sheet', 'green'],
     ['jpg-to-pdf', 'JPG to PDF', 'Combine JPG, PNG, or WebP images.', 'image', 'purple'],
     ['html-to-pdf', 'HTML to PDF', 'Capture the content of an HTML file.', 'code-xml', 'orange'],
-    ['scan', 'Scan to PDF', 'Use your camera or clean up photos.', 'scan-line', 'teal'],
+    ['scan', 'Scan to PDF', 'Detect edges, straighten photos and reduce shadows.', 'scan-line', 'teal'],
   ],
   'Convert from PDF': [
     ['pdf-to-word', 'PDF to Word', 'Export editable text to DOCX.', 'file-output', 'blue'],

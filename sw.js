@@ -1,11 +1,12 @@
-/* PDF Studio. Change VERSION on every deployment and refresh offline-assets.js for file changes. */
-importScripts('./offline-assets.js');
-const VERSION = 'v8.0';
+/* PDF Studio. Change version.js on every deployment and refresh offline-assets.js for file changes. */
+importScripts('./version.js', './offline-assets.js');
+const VERSION = 'v' + self.PDFSTUDIO_VERSION;
 const ROOT = new URL(self.registration.scope);
 const PREFIX = 'pdfstudio-' + encodeURIComponent(ROOT.pathname) + '-cache-';
 const CACHE = PREFIX + VERSION;
 const CORE = [
   'index.html',
+  'version.js',
   'css/app.css',
   'manifest.webmanifest',
   'js/theme.js',
@@ -21,6 +22,7 @@ const CORE = [
   'offline-assets.js',
 ];
 const OPTIONAL = [
+  'js/scanner.js',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-512.png',
@@ -75,9 +77,9 @@ function editorRequest(key) {
 }
 async function checkEditor(path, response) {
   const marker = {
-    'js/editor/toolbar.js': 'data-editor-version="8.0"',
-    'js/tools/edit.js': 'toolbar.js?editor=8.0',
-    'js/editor/advanced.js': 'objects.js?editor=8.0',
+    'js/editor/toolbar.js': 'data-editor-version=',
+    'js/tools/edit.js': 'restoreFonts',
+    'js/editor/advanced.js': 'detectedFace',
     'js/editor/objects.js': 'encodeLines',
     'js/editor/fonts.js': 'restoreFonts',
   }[path];
