@@ -157,6 +157,7 @@ export async function reader({ root, file, signal, add, reload }) {
     resizeTimer,
     serial = 0;
   const shapes = new Map(),
+    links = new Map(),
     notes = new Map();
   function persist() {
     if (!LOCAL.set(key, { page: remember ? current + 1 : 1, books: [...books] }))
@@ -290,6 +291,23 @@ export async function reader({ root, file, signal, add, reload }) {
     const layer = sheets.children[i]?.querySelector('.rd-layer');
     if (!layer) return;
     layer.replaceChildren();
+    for (const link of links.get(i) || []) {
+      const el = document.createElement('button');
+      el.className = 'of-link';
+      el.type = 'button';
+      const [x, y, r, t] = link.box;
+      const v = shapes.get(i);
+      el.style.left = (Math.min(x, r) / v.width) * 100 + '%';
+      el.style.top = (Math.min(y, t) / v.height) * 100 + '%';
+      el.style.width = (Math.abs(r - x) / v.width) * 100 + '%';
+      el.style.height = (Math.abs(t - y) / v.height) * 100 + '%';
+      el.title = 'Go to page ' + (link.dest + 1);
+      el.setAttribute('aria-label', el.title);
+      el.onclick = () => {
+        if (tool === 'Read') goto(link.dest);
+      };
+      layer.append(el);
+    }
     for (const m of [...(notes.get(i) || []), ...marks, ...(preview ? [preview] : [])]) {
       if (m.i !== i) continue;
       const note = m.kind === 'Note',
@@ -513,8 +531,27 @@ export async function reader({ root, file, signal, add, reload }) {
             schedule();
           }
           if (!thumb && !notes.has(i)) {
-            const entries = [];
+            const entries = [],
+              internal = [];
+            links.set(i, internal);
             for (const a of await page.getAnnotations()) {
+              // Follow explicit local page references only. Never open URLs or execute actions.
+              if (
+                a.subtype === 'Link' &&
+                Array.isArray(a.dest) &&
+                a.rect &&
+                internal.length < 200
+              ) {
+                try {
+                  const ref = a.dest[0];
+                  const dest = Number.isInteger(ref) ? ref : await pdf.getPageIndex(ref);
+                  if (Number.isInteger(dest) && dest >= 0 && dest < n)
+                    internal.push({ dest, box: v.convertToViewportRectangle(a.rect) });
+                } catch {
+                  /* Leave invalid destinations inert. */
+                }
+                continue;
+              }
               const text = a.contentsObj?.str || a.contents;
               if (a.subtype !== 'Text' || !text || !a.rect) continue;
               const [x, y, u, t] = v.convertToViewportRectangle(a.rect);

@@ -99,7 +99,7 @@ const groups = {
     [
       'office',
       'Office Tools',
-      'File numbers, Bates numbering, stamps and letterheads.',
+      'Letterheads, stamps, QR codes, barcodes, index, annexures and dispatch register.',
       'stamp',
       'purple',
     ],

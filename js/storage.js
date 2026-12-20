@@ -10,15 +10,17 @@ export async function store(bucket, operation, key, value) {
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(
         'items',
-        ['get', 'getAllKeys'].includes(operation) ? 'readonly' : 'readwrite'
+        ['get', 'getAllKeys', 'getAll'].includes(operation) ? 'readonly' : 'readwrite'
       );
       const s = tx.objectStore('items');
       const req =
         operation === 'put'
           ? s.put(value, key)
-          : operation === 'getAllKeys'
-            ? s.getAllKeys()
-            : s[operation](key);
+          : operation === 'getAll'
+            ? s.getAll()
+            : operation === 'getAllKeys'
+              ? s.getAllKeys()
+              : s[operation](key);
       tx.oncomplete = () => resolve(req.result);
       tx.onabort = () => reject(tx.error);
     });

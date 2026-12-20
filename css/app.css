@@ -1927,3 +1927,27 @@ dialog button {
  .workspace:has(.smart-pdf) .file{flex-wrap:wrap}
  .workspace:has(.smart-pdf) .file>.row{margin-left:auto}
 }
+
+/* Office Tools */
+.of-quick{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.of-quick .of-register{background:var(--soft);color:var(--link);border:1px solid var(--line)}
+.of-extra section:not([hidden]){border-top:1px solid var(--line);padding-top:12px}
+.of-extra .row,.of-dialog .row{flex-wrap:wrap;gap:8px}
+.of-extra button{padding:8px 10px;font-size:13px}
+.of-extra input[type=file]{width:100%;max-width:100%;padding:8px;font-size:12px}
+.of-preview canvas{display:block;max-width:100%;max-height:232px;margin:10px auto}
+.of-dialog{width:min(740px,94vw);padding:clamp(13px,3vw,26px);max-height:90dvh;overflow:auto;margin:auto}
+.of-dialog h2{font-size:20px}
+.of-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 16px;align-items:end}
+.of-fields .field{margin:4px 0}
+.of-dialog .note,.of-dialog [role=status]{font-size:13px;color:var(--sub);margin:10px 0}
+.of-dialog input[type=search]{flex:1;min-width:125px}
+.of-entries{margin:16px 0;overflow-wrap:anywhere}
+.of-entries article{border-top:1px solid var(--line);padding:12px 0}
+.of-entries p{margin:5px 0}
+.of-entries small{display:block;color:var(--sub);margin-bottom:8px}
+.of-dialog button{white-space:nowrap}
+@media(max-width:550px){.of-fields{grid-template-columns:minmax(0,1fr)}.of-dialog .spread{flex-wrap:wrap}}
+#reader .rd-sheet .rd-layer button.of-link{background:transparent;border:0;border-radius:2px;cursor:pointer}
+#reader .rd-sheet .rd-layer button.of-link:is(:hover,:focus-visible){background:#5645cc19;outline:1px solid #6856c680}
+#reader.marking .rd-sheet .rd-layer button.of-link{pointer-events:none}

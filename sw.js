@@ -22,6 +22,13 @@ const CORE = [
   'offline-assets.js',
 ];
 const OPTIONAL = [
+  'js/office/codes.js',
+  'js/office/library.js',
+  'js/office/dispatch.js',
+  'js/office/index.js',
+  'lib/office/qrcode.js',
+  'lib/office/JsBarcode.code128.min.js',
+  'lib/office/LICENSES.txt',
   'js/reader.js',
   'js/reader-output.js',
   'css/reader.css',
