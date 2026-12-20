@@ -1,2 +1,2 @@
 // Change this one value for each release. Use numbers and dots, without a leading v.
-globalThis.PDFSTUDIO_VERSION = '9.0';
+globalThis.PDFSTUDIO_VERSION = '9.1';

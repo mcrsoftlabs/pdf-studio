@@ -273,11 +273,111 @@ function removeWords(page, words, ids, geo) {
   );
 }
 
-function render({ index, deleted, scale }) {
+// IDs are page object positions in the immutable source, never resource names.
+// Reusing the same XObject elsewhere must not remove its other placements.
+function pictures(page, geo) {
+  const result = [];
+  const count = pdf.FPDFPage_CountObjects(page);
+  for (let id = 0; id < count; id++) {
+    const obj = pdf.FPDFPage_GetObject(page, id);
+    if (
+      !obj ||
+      pdf.FPDFPageObj_GetType(obj) !== 3 ||
+      !pdf.FPDFPageObj_GetBounds(obj, scratch, scratch + 4, scratch + 8, scratch + 12)
+    )
+      continue;
+    const [l, b, r, t] = new Float32Array(memory.HEAPU8.buffer, scratch, 4);
+    const [x0, y0] = point(geo, l, t),
+      [x1, y1] = point(geo, r, b);
+    const x = Math.max(0, Math.min(x0, x1)),
+      y = Math.max(0, Math.min(y0, y1));
+    const w = Math.min(geo.w, Math.max(x0, x1)) - x,
+      h = Math.min(geo.h, Math.max(y0, y1)) - y;
+    if (w > 0 && h > 0) result.push({ id, x, y, w, h });
+  }
+  return result;
+}
+function removeImages(page, ids = []) {
+  if (!ids.length) return;
+  const error = 'Cannot remove this image safely. The original is unchanged.';
+  for (const i of [...new Set(ids)].sort((a, b) => b - a)) {
+    const obj = pdf.FPDFPage_GetObject(page, i);
+    ensure(
+      obj && pdf.FPDFPageObj_GetType(obj) === 3 && pdf.FPDFPage_RemoveObject(page, obj),
+      error
+    );
+    pdf.FPDFPageObj_Destroy(obj);
+  }
+  ensure(pdf.FPDFPage_GenerateContent(page), error);
+}
+// Isolate one placement on a temporary page, including its mask, clip and rotation.
+// Never sample neighboring text or annotations from the composed preview.
+function extractImage({ index, objectId, budget }) {
+  return documentJob((doc) =>
+    pageJob(doc, index, (page) => {
+      const geo = geometry(page);
+      const o = ensure(
+        pictures(page, geo).find((x) => x.id === objectId),
+        'Image no longer available.'
+      );
+      const count = pdf.FPDFPage_CountObjects(page);
+      for (let i = 0; i < count; i++)
+        if (i !== objectId)
+          ensure(
+            pdf.FPDFPageObj_SetIsActive(pdf.FPDFPage_GetObject(page, i), false),
+            'Cannot isolate this image.'
+          );
+      const obj = pdf.FPDFPage_GetObject(page, objectId);
+      let scale = 3;
+      if (pdf.FPDFImageObj_GetImagePixelSize(obj, scratch, scratch + 4)) {
+        const [w, h] = new Uint32Array(memory.HEAPU8.buffer, scratch, 2);
+        scale = Math.max(1, Math.max(w, h) / Math.max(o.w, o.h));
+      }
+      ensure(budget > 10000, 'Image memory limit. Save and reopen a copy first.');
+      scale = Math.min(
+        scale,
+        limits.side / Math.max(o.w, o.h),
+        Math.sqrt(Math.min(budget, limits.pixels) / (o.w * o.h)),
+        1e7 / Math.max(geo.w, geo.h)
+      );
+      const width = Math.max(1, Math.round(o.w * scale)),
+        height = Math.max(1, Math.round(o.h * scale));
+      const bmp = ensure(pdf.FPDFBitmap_Create(width, height, 1));
+      try {
+        pdf.FPDFBitmap_FillRect(bmp, 0, 0, width, height, 0);
+        pdf.FPDF_RenderPageBitmap(
+          bmp,
+          page,
+          -Math.round(o.x * scale),
+          -Math.round(o.y * scale),
+          Math.round(geo.w * scale),
+          Math.round(geo.h * scale),
+          0,
+          16
+        );
+        const ptr = pdf.FPDFBitmap_GetBuffer(bmp);
+        const pixels = memory.HEAPU8.slice(ptr, ptr + 4 * width * height);
+        let visible = false;
+        for (let i = 3; i < pixels.length; i += 4)
+          if (pixels[i]) {
+            visible = true;
+            break;
+          }
+        ensure(visible, 'This image has no visible pixels.');
+        return { width, height, pixels: pixels.buffer };
+      } finally {
+        pdf.FPDFBitmap_Destroy(bmp);
+      }
+    })
+  );
+}
+function render({ index, deleted, removedImages = [], scale }) {
   return documentJob((doc) =>
     pageJob(doc, index, (page) => {
       const geo = geometry(page);
       const { words, tooDense } = readWords(page, geo);
+      const images = pictures(page, geo).filter((o) => !removedImages.includes(o.id));
+      removeImages(page, removedImages);
       removeWords(page, words, deleted, geo);
       const zoom = Math.min(
         scale,
@@ -302,6 +402,7 @@ function render({ index, deleted, scale }) {
           height,
           pixels,
           tooDense,
+          images,
           words: words.map(({ l, t, r, b, ...word }) => word),
         };
       } finally {
@@ -328,10 +429,12 @@ function inspect({ index, deleted, validate }) {
 }
 function save(changes) {
   return documentJob((doc) => {
-    for (const { index, deleted } of changes) {
+    for (const { index, deleted, removedImages } of changes) {
       pageJob(doc, index, (page) => {
         const geo = geometry(page);
-        removeWords(page, readWords(page, geo).words, deleted, geo);
+        const { words } = readWords(page, geo);
+        removeImages(page, removedImages);
+        removeWords(page, words, deleted, geo);
       });
     }
     const writer = ensure(pdf.PDFiumExt_OpenFileWriter());
@@ -358,11 +461,13 @@ self.onmessage = async ({ data }) => {
     const result =
       type === 'open'
         ? await open(data.file, data.limits)
-        : type === 'render'
-          ? render(data)
-          : type === 'inspect'
-            ? inspect(data)
-            : save(data.changes);
+        : type === 'extractImage'
+          ? extractImage(data)
+          : type === 'render'
+            ? render(data)
+            : type === 'inspect'
+              ? inspect(data)
+              : save(data.changes);
     const transfer = result.file || result.pixels;
     self.postMessage({ id, result }, transfer ? [transfer] : []);
   } catch (err) {

@@ -355,8 +355,8 @@ async function drawObject(doc, page, geo, o, fonts) {
 export async function exportPdf(file, pages, request, signal) {
   const edits = [...pages].map(([index, page]) => ({ index, ...page }));
   const changes = edits
-    .filter((p) => p.deleted.length)
-    .map(({ index, deleted }) => ({ index, deleted }));
+    .filter((p) => p.deleted.length || p.removedImages?.length)
+    .map(({ index, deleted, removedImages }) => ({ index, deleted, removedImages }));
   const source = changes.length ? (await request('save', { changes })).file : file;
   const layers = edits.filter((p) => p.objects.length);
   if (!layers.length) return pdfResult(file, 'edited', source);

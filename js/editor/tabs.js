@@ -6,7 +6,7 @@ function pack(snapshot) {
   const assets = new Map(),
     pages = [];
   for (const [index, p] of snapshot.pages) {
-    if (!p.deleted.length && !p.objects.length) continue;
+    if (!p.deleted.length && !p.removedImages?.length && !p.objects.length) continue;
     const objects = p.objects.map((o) => {
       if (!o.asset) return o;
       if (!assets.has(o.asset)) {

@@ -18,6 +18,7 @@ const btn = (id, key, text, title = text, cls = '') =>
 const modes = [
   ['pan', 'hand', 'View'],
   ['original', 'text-cursor-input', 'Edit Text'],
+  ['photos', 'image', 'PDF Images'],
   ['select', 'mouse-pointer-2', 'Select / Move'],
   ['text', 'type', 'Add Text'],
   ['ellipse', 'ellipse', 'Ellipse'],
@@ -44,6 +45,7 @@ export function markup(file) {
     ${btn('insert', 'image', 'Insert image')}
     ${btn('adjust', 'image', 'Edit image')}
     ${btn('swap', 'replace', 'Replace image')}
+    ${btn('cycle', 'image', 'Next image')}
     ${btn('front', 'arrow-up', 'To front')}
     ${btn('back', 'arrow-down', 'To back')}
     ${btn('copy', 'copy', 'Copy', 'Copy selection (Ctrl+C)')}

@@ -47,6 +47,7 @@ async function mountToolbar(root, file, signal) {
       '#ed-fit',
       '[data-act="find"]',
       '[data-act="insert"]',
+      '[data-act="cycle"]',
     ].every((s) => root.querySelector(s));
   root.innerHTML = markup(file);
   if (ready()) return;
@@ -120,6 +121,8 @@ async function mountOne({ root, file, signal, go, session }) {
   let index = 0,
     total = 0,
     geo,
+    images = [],
+    originalImage = null,
     words = [],
     unavailable = false,
     zoom = 1,
@@ -145,11 +148,19 @@ async function mountOne({ root, file, signal, go, session }) {
     help.dataset.warning = String(warn);
   };
   const clearSelection = () => {
+    originalImage = null;
     selected = -1;
     selectedWords = [];
     highlight = null;
   };
   function hint() {
+    if (mode === 'photos') {
+      if (originalImage)
+        return 'Edit image or Replace image, then Apply to move or resize. Edits go above page content. Delete Selected removes this placement only. Use Redact PDF for privacy.';
+      return images.length
+        ? 'Tap an outlined picture or use Next image. A scan may be one full-page image.'
+        : 'No separate images here. Grouped images and vector drawings cannot be selected. For added images use Select / Move.';
+    }
     if (selectedWords.length)
       return 'Use Edit selection to replace the selection, or Delete Selected to remove it. Shift-click to select more.';
     if (picked()?.kind === 'image')
@@ -178,9 +189,10 @@ async function mountOne({ root, file, signal, go, session }) {
 
     act('undo').disabled = !available || !undo.length;
     act('redo').disabled = !available || !redo.length;
-    act('delete').disabled = !available || (!obj && !n);
+    act('delete').disabled = !available || (!obj && !n && !originalImage);
     act('copy').disabled = !available || (!obj && !n);
-    act('adjust').hidden = act('swap').hidden = obj?.kind !== 'image';
+    act('adjust').hidden = act('swap').hidden = !originalImage && obj?.kind !== 'image';
+    act('cycle').hidden = mode !== 'photos' || !images.length;
     act('front').hidden = act('back').hidden = !obj || page().objects.length < 2;
     act('paste').disabled = !available || !clipboard;
     el('#ed-font-info').textContent = n
@@ -206,15 +218,23 @@ async function mountOne({ root, file, signal, go, session }) {
         ? 'Saved copy'
         : sizeOf(file.size);
     const title = el('#ed-selection');
-    title.textContent = n
-      ? n + (n === 1 ? ' word' : ' words')
-      : obj
-        ? names[type]
-        : type === 'pan'
-          ? 'Page preview'
-          : type === 'original'
-            ? 'Select existing text'
-            : '';
+    title.textContent =
+      mode === 'photos'
+        ? originalImage
+          ? 'Image ' +
+            (images.findIndex((i) => i.id === originalImage.id) + 1) +
+            ' / ' +
+            images.length
+          : images.length + ' images'
+        : n
+          ? n + (n === 1 ? ' word' : ' words')
+          : obj
+            ? names[type]
+            : type === 'pan'
+              ? 'Page preview'
+              : type === 'original'
+                ? 'Select existing text'
+                : '';
     for (const b of $$('button[data-mode]', root))
       b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
     paper.dataset.mode = mode;
@@ -260,6 +280,10 @@ async function mountOne({ root, file, signal, go, session }) {
     page().objects.forEach((o, i) => paint(c, move && i === selected ? drag.preview : o));
     if (drag?.action === 'create' && drag.preview) paint(c, drag.preview);
     if (drag?.guides) paintGuides(c, geo, drag.guides, scale);
+    if (mode === 'photos') {
+      for (const o of images) box(c, o, 'transparent', '#258edb');
+      if (originalImage) box(c, originalImage, '#6945ee33', '#693bed');
+    }
     if (highlight) box(c, highlight, '#5472ff24', '#536ddeb0');
     for (const item of selectedWords) box(c, item, '#437bff52', '#2a64cfac');
     if (drag?.action === 'marquee' && drag.preview) box(c, drag.preview, '#4880ed20', '#3578ce');
@@ -308,6 +332,7 @@ async function mountOne({ root, file, signal, go, session }) {
     const result = await request('render', {
       index: target,
       deleted: candidate?.deleted || [],
+      removedImages: candidate?.removedImages || [],
       scale: Math.min(4, (mobile ? 1.7 : 2.1) * newZoom),
     });
     signal.throwIfAborted();
@@ -323,6 +348,7 @@ async function mountOne({ root, file, signal, go, session }) {
       .getContext('2d', { alpha: false })
       .putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0);
     geo = result.geo;
+    images = result.images || [];
     index = target;
     zoom = newZoom;
     const model = candidate || { objects: [], deleted: [], geo };
@@ -399,9 +425,9 @@ async function mountOne({ root, file, signal, go, session }) {
       sync();
       refresh();
     }
-    if (before.deleted === next.deleted) commit();
+    if (before.deleted === next.deleted && before.removedImages === next.removedImages) commit();
     else
-      run('Updating PDF text…', async () => {
+      run('Updating page…', async () => {
         await render(index, next);
         commit();
       });
@@ -423,7 +449,12 @@ async function mountOne({ root, file, signal, go, session }) {
       sync();
       refresh();
     };
-    if (entry.index === index && page().deleted === next.deleted) commit();
+    if (
+      entry.index === index &&
+      page().deleted === next.deleted &&
+      page().removedImages === next.removedImages
+    )
+      commit();
     else
       run('Restoring page…', async () => {
         await render(entry.index, next);
@@ -436,8 +467,20 @@ async function mountOne({ root, file, signal, go, session }) {
     objects[i] = o;
     apply({ ...page(), objects }, i);
   }
+  function replaceOriginal(replacement) {
+    const p = page();
+    apply(
+      {
+        ...p,
+        removedImages: [...(p.removedImages || []), originalImage.id],
+        objects: replacement ? [...p.objects, replacement] : p.objects,
+      },
+      replacement ? p.objects.length : -1
+    );
+  }
   function remove() {
     if (busy || drag) return;
+    if (originalImage) return replaceOriginal(null);
     if (selectedWords.length) {
       apply({ ...page(), deleted: [...page().deleted, ...selectedWords.map((w) => w.id)] });
     } else if (picked()) {
@@ -656,7 +699,30 @@ async function mountOne({ root, file, signal, go, session }) {
     previewImage();
     imageDialog.showModal();
   }
+  act('cycle').onclick = () => {
+    if (!images.length || busy) return;
+    originalImage =
+      images[(images.findIndex((i) => i.id === originalImage?.id) + 1) % images.length];
+    refresh();
+    sync();
+  };
   act('adjust').onclick = () => {
+    if (originalImage)
+      return run('Reading PDF image…', async () => {
+        const { width, height, pixels } = await request('extractImage', {
+          index,
+          objectId: originalImage.id,
+          budget: (mobile ? 5000000 : 18000000) - imagePixels,
+        });
+        signal.throwIfAborted();
+        sourceImage = document.createElement('canvas');
+        sourceImage.width = width;
+        sourceImage.height = height;
+        sourceImage
+          .getContext('2d')
+          .putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0);
+        showImage(true);
+      });
     const img = picked()?.asset?.canvas;
     if (!img) return;
     if (imagePixels + img.width * img.height > (mobile ? 5000000 : 18000000))
@@ -703,6 +769,7 @@ async function mountOne({ root, file, signal, go, session }) {
           return;
         }
         showImage(swap);
+        if (swap) el('#ed-image-title').textContent = 'Replace image';
       });
     });
   function insertObject(o) {
@@ -721,6 +788,24 @@ async function mountOne({ root, file, signal, go, session }) {
     const canvas = document.createElement('canvas');
     adjust.draw(sourceImage, canvas, removeBg.checked, +threshold.value, false);
     imagePixels += canvas.width * canvas.height;
+    if (modifying && originalImage) {
+      const o = originalImage,
+        ratio = Math.min(o.w / canvas.width, o.h / canvas.height);
+      const w = ratio * canvas.width,
+        h = ratio * canvas.height;
+      imageDialog.close();
+      replaceOriginal({
+        kind: 'image',
+        asset: { canvas },
+        color: '#000000',
+        weight: 1,
+        x: o.x + (o.w - w) / 2,
+        y: o.y + (o.h - h) / 2,
+        w,
+        h,
+      });
+      return;
+    }
     if (modifying) {
       const o = picked(),
         ratio = Math.min(o.w / canvas.width, o.h / canvas.height);
@@ -1035,8 +1120,19 @@ async function mountOne({ root, file, signal, go, session }) {
     if (mode === 'pan' && e.pointerType === 'touch') return;
     e.preventDefault();
     view.focus({ preventScroll: true });
-    paper.setPointerCapture(e.pointerId);
     const p = coords(e);
+    if (mode === 'photos') {
+      const hits = images
+        .filter((i) => inside(i, p))
+        .reverse()
+        .sort((a, b) => a.w * a.h - b.w * b.h);
+      originalImage =
+        hits[(hits.findIndex((i) => i.id === originalImage?.id) + 1) % hits.length] || null;
+      refresh();
+      sync();
+      return;
+    }
+    paper.setPointerCapture(e.pointerId);
     drag = {
       id: e.pointerId,
       start: p,
@@ -1200,7 +1296,9 @@ async function mountOne({ root, file, signal, go, session }) {
 
   for (const b of $$('button[data-mode]', root))
     b.onclick = () =>
-      switchMode(b.dataset.mode === 'original' && mode === 'original' ? 'pan' : b.dataset.mode);
+      switchMode(
+        ['original', 'photos'].includes(mode) && mode === b.dataset.mode ? 'pan' : b.dataset.mode
+      );
   act('save').onclick = save;
   act('delete').onclick = remove;
   act('undo').onclick = () => history(true);
