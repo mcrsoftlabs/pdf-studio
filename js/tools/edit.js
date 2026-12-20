@@ -69,8 +69,8 @@ export const note =
 
 const hints = {
   select:
-    'Double-click a word to edit it, or tap and choose Edit text. Drag to select several words.',
-  original: 'Double-click to edit a line, or select words to edit or delete. Ctrl+F finds text.',
+    'Move or resize added objects. Choose Edit Text to select PDF words.',
+  original: 'Tap a word or drag across words, then choose Edit selection. Choose View to stop editing.',
   ellipse: 'Drag to draw an ellipse. Hold Shift for a circle. Use the handles to resize it.',
   rectangle: 'Drag to draw a rectangle. Hold Shift for a square.',
   arrow: 'Drag from the tail to the arrowhead.',
@@ -78,7 +78,7 @@ const hints = {
   text: 'Tap the page where you want to place new text.',
   whiteout: 'Drag to cover an area in white. The original text remains searchable.',
   highlight: 'Drag a translucent color over part of the page.',
-  pan: 'Drag to scroll. Switch back to Select / Move to edit.',
+  pan: 'Scroll to read. Choose Edit Text to change existing words.',
 };
 const initial = { color: '#d0192b', weight: 2, transparent: true };
 const plainText = { color: '#15171f', size: 14, face: 'Helvetica', bold: false, transparent: true };
@@ -122,7 +122,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
     scale = 1;
   let selected = -1,
     selectedWords = [],
-    mode = 'select',
+    mode = 'pan',
     drag = null,
     highlight = null;
   let busy = true,
@@ -147,14 +147,14 @@ export async function mount({ root, file, signal, add, reload, go }) {
   };
   function hint() {
     if (selectedWords.length)
-      return 'Use Edit text to replace the selection, or Delete Selected to remove it. Shift-click to select more.';
+      return 'Use Edit selection to replace the selection, or Delete Selected to remove it. Shift-click to select more.';
     if (picked()?.kind === 'image')
       return 'Drag to position. Corner handles keep proportions. Use the sides to stretch. Alt bypasses snapping.';
     if (picked())
       return picked().kind === 'whiteout'
         ? hints.whiteout
         : 'Drag to move. Pull a handle to resize. Press Delete to remove the selection.';
-    if (['select', 'original'].includes(mode) && !words.length) {
+    if (mode === 'original' && !words.length) {
       if (unavailable)
         return 'This page is too dense for word selection. You can still add text and shapes.';
       if (page()?.deleted.length)
@@ -184,6 +184,8 @@ export async function mount({ root, file, signal, add, reload, go }) {
     for (const input of $$('#ed-search input', root)) input.readOnly = busy;
     for (const input of $$('#ed-search input[type=checkbox]', root)) input.disabled = busy;
     act('change').hidden = !n && obj?.kind !== 'text';
+    act('change').querySelector('span').textContent = n ? 'Edit selection' : 'Edit Text';
+    act('change').setAttribute('aria-label', act('change').querySelector('span').textContent);
     act('prev').disabled = !available || index <= 0;
     act('next').disabled = !available || index + 1 >= total;
     act('minus').disabled = !available || zoom <= 0.5;
@@ -202,7 +204,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
       ? n + (n === 1 ? ' word' : ' words')
       : obj
         ? names[type]
-        : type === 'select'
+        : type === 'pan'
           ? 'Page preview'
           : type === 'original'
             ? 'Select existing text'
@@ -961,7 +963,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
     if (mode !== 'select' && mode !== 'original') return;
     const p = coords(e);
     const obj = mode === 'select' && objectAt(p) >= 0;
-    const near = obj ? null : wordAt(p);
+    const near = mode === 'original' ? wordAt(p) : null;
     if (highlight !== near) {
       highlight = near;
       refresh();
@@ -1016,9 +1018,11 @@ export async function mount({ root, file, signal, add, reload, go }) {
           original: picked(),
           preview: picked(),
         });
-      } else {
+      } else if (mode === 'original') {
         drag.action = 'marquee';
         marquee(p, drag);
+      } else {
+        drag.action = 'deselect';
       }
     } else if (mode === 'text') {
       drag.action = 'text';
@@ -1138,15 +1142,10 @@ export async function mount({ root, file, signal, add, reload, go }) {
     }
   };
   paper.ondblclick = (e) => {
-    if (!geo || busy || drag || !['select', 'original'].includes(mode)) return;
-    if (picked()?.kind === 'text') {
-      textDialog(null, true);
-      return;
-    }
-    if (picked()) return;
+    if (!geo || busy || drag || mode !== 'original' || picked()) return;
     const word = wordAt(coords(e));
     if (word) {
-      selectedWords = mode === 'original' ? words.filter((w) => w.line === word.line) : [word];
+      selectedWords = words.filter((w) => w.line === word.line);
       sync();
       refresh();
       textDialog(null, true);
@@ -1155,7 +1154,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
 
   for (const b of $$('button[data-mode]', root))
     b.onclick = () =>
-      switchMode(b.dataset.mode === 'pan' && mode === 'pan' ? 'select' : b.dataset.mode);
+      switchMode(b.dataset.mode === 'original' && mode === 'original' ? 'pan' : b.dataset.mode);
   act('save').onclick = save;
   act('delete').onclick = remove;
   act('undo').onclick = () => history(true);
@@ -1227,7 +1226,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
       if (key === 'escape') {
         cancelDrag();
         if (!searchBox.hidden) closeSearch();
-        switchMode('select');
+        switchMode('pan');
         return;
       }
       if (drag) return;
@@ -1245,7 +1244,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
       else if (
         key === 'enter' &&
         !e.target.closest('button') &&
-        (selectedWords.length || picked()?.kind === 'text')
+        mode === 'original' && selectedWords.length
       )
         textDialog();
       else if (key.startsWith('arrow') && picked()) {

@@ -16,9 +16,10 @@ function glyph(key) {
 const btn = (id, key, text, title = text, cls = '') =>
   `<button type="button" data-act="${id}" class="${cls}" title="${title}" aria-label="${title}">${glyph(key)}${text ? `<span>${text}</span>` : ''}</button>`;
 const modes = [
+  ['pan', 'hand', 'View'],
+  ['original', 'text-cursor-input', 'Edit Text'],
   ['select', 'mouse-pointer-2', 'Select / Move'],
-  ['original', 'text-cursor-input', 'PDF Text'],
-  ['text', 'type', 'Text'],
+  ['text', 'type', 'Add Text'],
   ['ellipse', 'ellipse', 'Ellipse'],
   ['rectangle', 'rectangle-horizontal', 'Rectangle'],
   ['line', 'line', 'Line'],
@@ -49,7 +50,7 @@ export function markup(file) {
     <span id="ed-font-info"></span>
   </div>
   <div class="ed-tools ed-strip" role="group" aria-label="Editing tools">
-    ${modes.map(([mode, key, label]) => `<button type="button" data-mode="${mode}" aria-pressed="${mode === 'select'}">${glyph(key)}${label}</button>`).join('')}
+    ${modes.map(([mode, key, label]) => `<button type="button" data-mode="${mode}" aria-pressed="${mode === 'pan'}">${glyph(key)}${label}</button>`).join('')}
     <i></i>
     <label class="ed-snap"><input type="checkbox" id="ed-guides" checked>Snap guides</label>
   </div>
@@ -72,7 +73,7 @@ export function markup(file) {
   <div class="ed-controls">
     <div class="ed-settings ed-strip" aria-label="Selection and appearance">
       <span id="ed-selection">Page preview</span>
-      ${btn('change', 'square-pen', 'Edit text')}
+      ${btn('change', 'square-pen', 'Edit selection')}
       <label><span>Color</span><input aria-label="Color" id="ed-color" type="color" value="#d31c2e"></label>
       <label><span>Width</span><input id="ed-width" type="number" min="0.5" max="32" step=".5" value="2" inputmode="decimal" aria-label="Stroke width in points"></label>
       <label>Size<input id="ed-size" type="number" min="4" max="240" step="1" value="14" inputmode="decimal" aria-label="Text size in points"></label>
@@ -83,7 +84,6 @@ export function markup(file) {
       <input id="ed-page" type="number" min="1" value="1" inputmode="numeric" aria-label="Page number">
       <span id="ed-total"></span>
       ${btn('next', 'chevron-right', '', 'Next page')}
-      <button type="button" data-mode="pan" aria-pressed="false" aria-label="Pan" title="Pan">${glyph('hand')}</button>
       <i></i>
       ${btn('minus', 'zoom-out', '', 'Zoom out')}
       <button type="button" data-act="fit" title="Fit to width" aria-label="Fit to width">100%</button>
