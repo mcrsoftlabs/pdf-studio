@@ -9,7 +9,6 @@ import {
   findOnPage,
   substitute,
   readImage,
-  cleanImage,
   snap,
   paintGuides,
 } from '../editor/advanced.js';
@@ -68,9 +67,9 @@ export const note =
   'Edit selectable text, find and replace words, or insert images and seals. Scanned letters are part of the image. Work on a copy.';
 
 const hints = {
-  select:
-    'Move or resize added objects. Choose Edit Text to select PDF words.',
-  original: 'Tap a word or drag across words, then choose Edit selection. Choose View to stop editing.',
+  select: 'Move or resize added objects. Choose Edit Text to select PDF words.',
+  original:
+    'Tap a word or drag across words, then choose Edit selection. Choose View to stop editing.',
   ellipse: 'Drag to draw an ellipse. Hold Shift for a circle. Use the handles to resize it.',
   rectangle: 'Drag to draw a rectangle. Hold Shift for a square.',
   arrow: 'Drag from the tail to the arrowhead.',
@@ -94,7 +93,11 @@ const names = {
   whiteout: 'Whiteout',
 };
 
-export async function mount({ root, file, signal, add, reload, go }) {
+import { adjustments } from '../editor/adjust.js';
+import { workspaceTabs } from '../editor/tabs.js';
+export { empty } from '../editor/tabs.js';
+export const mount = (ctx) => workspaceTabs(ctx, mountOne);
+async function mountOne({ root, file, signal, go, session }) {
   await loadStyles();
   if (signal.aborted) return;
   await mountToolbar(root, file, signal);
@@ -110,9 +113,10 @@ export async function mount({ root, file, signal, add, reload, go }) {
     content = el('#ed-content'),
     help = el('#ed-help');
   const request = connect(signal);
-  const pages = new Map(),
-    undo = [],
-    redo = [];
+  const prior = session.saved;
+  const pages = new Map(prior?.pages),
+    undo = prior?.undo?.slice() || [],
+    redo = prior?.redo?.slice() || [];
   let index = 0,
     total = 0,
     geo,
@@ -134,7 +138,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
   const page = () => pages.get(index);
   const picked = () => page()?.objects[selected];
   const dirty = () => current !== saved;
-  const okToClose = () => !dirty() || confirm('Discard unsaved PDF edits?');
+  const okToClose = () => !session.unsaved() || confirm('Discard unsaved PDF edits?');
   const activeStyle = (kind) => styles[kind] || initial;
   const status = (s, warn = false) => {
     help.textContent = s;
@@ -171,11 +175,13 @@ export async function mount({ root, file, signal, add, reload, go }) {
       style = obj || activeStyle(type);
     const available = !!geo && !busy;
     for (const b of $$('button', root)) b.disabled = !available;
-    act('clear').disabled = act('import').disabled = busy;
+
     act('undo').disabled = !available || !undo.length;
     act('redo').disabled = !available || !redo.length;
     act('delete').disabled = !available || (!obj && !n);
     act('copy').disabled = !available || (!obj && !n);
+    act('adjust').hidden = act('swap').hidden = obj?.kind !== 'image';
+    act('front').hidden = act('back').hidden = !obj || page().objects.length < 2;
     act('paste').disabled = !available || !clipboard;
     el('#ed-font-info').textContent = n
       ? fontInfo(selectedWords[0]) +
@@ -290,7 +296,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
       release(base);
       release(layer);
       clearImage();
-      clipboard = null;
+      session.shared.clipboard = clipboard;
       hits = [];
       pages.clear();
       undo.length = redo.length = 0;
@@ -371,6 +377,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
     run('Loading page…', () => render(next, pages.get(next), clamp(newZoom, 0.5, 4)));
   }
   function clearResult() {
+    session.changed();
     invalidate();
     state.output = null;
     el('#result').replaceChildren();
@@ -629,18 +636,51 @@ export async function mount({ root, file, signal, add, reload, go }) {
   act('change').onclick = () => textDialog();
   act('cancel').onclick = () => dialog.close();
 
-  let clipboard = null,
+  let clipboard = session.shared.clipboard,
     sourceImage = null,
-    imagePixels = 0;
+    imagePixels = prior?.imagePixels || 0;
   const imageDialog = el('#ed-image'),
     preview = el('#ed-image canvas'),
     threshold = el('#ed-threshold'),
     removeBg = el('#ed-remove-bg');
+  const adjust = adjustments(imageDialog);
+  adjust.panel.oninput = previewImage;
+  let modifying = false;
+  function showImage(modify) {
+    modifying = modify;
+    adjust.reset();
+    threshold.value = 228;
+    removeBg.checked = false;
+    el('#ed-image-title').textContent = modify ? 'Edit image' : 'Insert image';
+    act('image-use').textContent = modify ? 'Apply' : 'Insert';
+    previewImage();
+    imageDialog.showModal();
+  }
+  act('adjust').onclick = () => {
+    const img = picked()?.asset?.canvas;
+    if (!img) return;
+    if (imagePixels + img.width * img.height > (mobile ? 5000000 : 18000000))
+      return notice('Image memory limit. Save a copy first.');
+    sourceImage = document.createElement('canvas');
+    sourceImage.width = img.width;
+    sourceImage.height = img.height;
+    sourceImage.getContext('2d').drawImage(img, 0, 0);
+    showImage(true);
+  };
+  for (const action of ['front', 'back'])
+    act(action).onclick = () => {
+      const o = picked();
+      if (!o) return;
+      const objects = page().objects.filter((x) => x !== o);
+      if (action === 'front') objects.push(o);
+      else objects.unshift(o);
+      apply({ ...page(), objects }, objects.indexOf(o));
+    };
   function previewImage() {
     if (!sourceImage) return;
     el('#ed-level').value = threshold.value;
     el('#ed-threshold-wrap').hidden = !removeBg.checked;
-    cleanImage(sourceImage, preview, removeBg.checked, +threshold.value, true);
+    adjust.draw(sourceImage, preview, removeBg.checked, +threshold.value, true);
   }
   removeBg.addEventListener('change', previewImage, { signal });
   threshold.addEventListener('input', previewImage, { signal });
@@ -651,7 +691,9 @@ export async function mount({ root, file, signal, add, reload, go }) {
   }
   imageDialog.onclose = clearImage;
   act('image-cancel').onclick = () => imageDialog.close();
-  act('insert').onclick = () =>
+  act('insert').onclick = () => loadPicture(false);
+  act('swap').onclick = () => loadPicture(true);
+  const loadPicture = (swap) =>
     chooseFiles('.png,.jpg,.jpeg,.webp', false, ([image]) => {
       if (signal.aborted) return;
       run('Preparing image…', async () => {
@@ -660,10 +702,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
           clearImage();
           return;
         }
-        threshold.value = 228;
-        removeBg.checked = false;
-        previewImage();
-        imageDialog.showModal();
+        showImage(swap);
       });
     });
   function insertObject(o) {
@@ -680,8 +719,15 @@ export async function mount({ root, file, signal, add, reload, go }) {
   act('image-use').onclick = () => {
     if (!sourceImage || busy) return;
     const canvas = document.createElement('canvas');
-    cleanImage(sourceImage, canvas, removeBg.checked, +threshold.value, false);
+    adjust.draw(sourceImage, canvas, removeBg.checked, +threshold.value, false);
     imagePixels += canvas.width * canvas.height;
+    if (modifying) {
+      const o = picked(),
+        ratio = Math.min(o.w / canvas.width, o.h / canvas.height);
+      imageDialog.close();
+      updateObject({ ...o, w: ratio * canvas.width, h: ratio * canvas.height, asset: { canvas } });
+      return;
+    }
     const ratio = Math.min((geo.w * 0.38) / canvas.width, (geo.h * 0.32) / canvas.height);
     const w = canvas.width * ratio,
       h = canvas.height * ratio;
@@ -713,7 +759,7 @@ export async function mount({ root, file, signal, add, reload, go }) {
     }
     clipboard = { ...picked() };
     act('paste').disabled = false;
-    status('Copied inside this PDF. Paste on this or another page.');
+    status('Copied. Paste on another page or editor tab.');
   }
   function pasteSelection() {
     if (!clipboard) return;
@@ -1169,21 +1215,14 @@ export async function mount({ root, file, signal, add, reload, go }) {
     if (e.key === 'Enter') e.target.blur();
   };
   const replace = (files) => {
-    if (!busy && okToClose()) add(files);
+    if (!busy) session.open(files);
   };
   state.drop = replace;
-  act('import').onclick = () => chooseFiles('.pdf', false, replace);
-  act('clear').onclick = () => {
-    if (!busy && okToClose()) {
-      state.files = [];
-      state.output = null;
-      reload();
-    }
-  };
+
   window.addEventListener(
     'beforeunload',
     (e) => {
-      if (dirty()) {
+      if (session.unsaved()) {
         e.preventDefault();
         e.returnValue = true;
       }
@@ -1244,7 +1283,8 @@ export async function mount({ root, file, signal, add, reload, go }) {
       else if (
         key === 'enter' &&
         !e.target.closest('button') &&
-        mode === 'original' && selectedWords.length
+        mode === 'original' &&
+        selectedWords.length
       )
         textDialog();
       else if (key.startsWith('arrow') && picked()) {
@@ -1266,13 +1306,41 @@ export async function mount({ root, file, signal, add, reload, go }) {
     { signal }
   );
 
+  if (prior) {
+    serial = prior.serial;
+    current = prior.current;
+    saved = prior.saved;
+  }
+  session.attach({
+    dirty,
+    busy: () => busy || !!drag,
+    snapshot: () => ({
+      pages: [...pages],
+      undo: undo.slice(),
+      redo: redo.slice(),
+      current,
+      saved,
+      serial,
+      imagePixels,
+      index,
+      zoom,
+    }),
+  });
   busy = false;
   await run('Opening PDF locally…', async () => {
     warmFonts();
     import('../editor/embedding.js').then((m) => m.preload()).catch(() => {});
     const result = await request('open', { file: await file.arrayBuffer() });
     total = result.total;
-    await render(0);
+    const start = prior?.index || 0;
+    await Promise.all(
+      [...pages.values()].flatMap((p) =>
+        p.objects
+          .filter((o) => o.kind === 'text')
+          .map((o) => prepareFont(o.face, o.bold, o.text).catch(() => {}))
+      )
+    );
+    await render(start, pages.get(start), prior?.zoom || 1);
     if (innerWidth <= 800 || innerHeight < 850) el('.ed').scrollIntoView({ block: 'start' });
   });
 }

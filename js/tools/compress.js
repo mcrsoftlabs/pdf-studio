@@ -1,4 +1,7 @@
 import {
+  newPdf,
+  withView,
+  render,
   flatten,
   savePdf,
   sizeOf,
@@ -28,10 +31,15 @@ const sizes = {
 export const fields = [
   choose('level', 'Compression', {
     target: 'Target file size',
+    manual: 'Manual Settings • rasterize',
     lossless: 'Lossless • keep text and forms',
     balanced: 'Balanced • image pages',
     strong: 'Smallest • image pages',
   }),
+  field('widthPx', 'Custom Width (px)', 'range', 1400, { min: 400, max: 3000, step: 10 }),
+  field('jpegPct', 'Image Quality (%)', 'range', 65, { min: 10, max: 100, step: 1 }),
+  field('force', 'Allow larger output (force save)', 'checkbox', false),
+  field('native', 'If rasterizing is larger, also try Native PDF', 'checkbox', true),
   choose('target', 'Target file size', sizes, '1000'),
   number('custom', 'Custom size (KB)', 750, 1, 1000000),
   field('preserve', 'Preserve text clarity', 'checkbox', true),
@@ -76,7 +84,23 @@ export function setup({ form, file, stage, signal }) {
   const hint = document.createElement('p');
   hint.className = 'note';
   form.append(hint);
+  const panel = document.createElement('div');
+  panel.className = 'manual-compress';
+  panel.innerHTML =
+    '<strong>Manual Settings</strong><p class="note">Rasterize: set Width (px) and Quality (%)</p>';
+  control('level').parentElement.after(panel);
+  for (const key of ['widthPx', 'jpegPct', 'force', 'native']) {
+    const c = control(key);
+    panel.append(c.parentElement);
+    if (c.type === 'range') {
+      const out = document.createElement('output');
+      c.previousElementSibling.append(out);
+      c.oninput = () => (out.textContent = c.value);
+      c.oninput();
+    }
+  }
   function toggle() {
+    panel.hidden = control('level').value !== 'manual';
     const enabled = control('level').value === 'target';
     group.hidden = !enabled;
     for (const key of ['custom', 'quality', 'preserve', 'auto']) {
@@ -92,9 +116,11 @@ export function setup({ form, file, stage, signal }) {
           ? 'Keeps selectable text. Only eligible images are reduced. The target may not be reachable.'
           : 'Image-only output loses text selection, links and interactive forms.') +
         ' 1 KB = 1,000 bytes.'
-      : control('level').value === 'lossless'
-        ? 'Keeps selectable text and forms.'
-        : 'Pages become images. Links and text selection are lost.';
+      : !panel.hidden
+        ? 'Rasterized pages lose selectable text, form controls and links. Oversized canvases are capped on this device.'
+        : control('level').value === 'lossless'
+          ? 'Keeps selectable text and forms.'
+          : 'Pages become images. Links and text selection are lost.';
   }
   form.addEventListener('change', toggle);
   toggle();
@@ -342,6 +368,7 @@ async function target(job) {
 }
 export async function run(job) {
   const level = job.options.level;
+  if (level === 'manual') return manual(job);
   if (level === 'target') return target(job);
   const out =
     level === 'lossless'
@@ -362,4 +389,76 @@ export async function run(job) {
     out.message =
       'Saved ' + sizeOf(delta) + ' (' + Math.round((100 * delta) / job.file.size) + '%).';
   return out;
+}
+
+async function manual(job) {
+  const { file, options: o } = job;
+  const width = Number(o.widthPx),
+    quality = Number(o.jpegPct);
+  requireThat(
+    Number.isInteger(width) && width >= 400 && width <= 3000 && quality >= 10 && quality <= 100,
+    'Check width and JPEG quality.'
+  );
+  const out = await newPdf();
+  let used = 0,
+    capped = false;
+  await withView(file, async (pdf) => {
+    requireThat(pdf.numPages <= LIMIT.pages, 'Split this document into smaller batches.');
+    for (let n = 1; n <= pdf.numPages; n++) {
+      job.report('Rasterizing ' + n + ' / ' + pdf.numPages, (n - 1) / pdf.numPages);
+      const p = await pdf.getPage(n),
+        v = p.getViewport({ scale: 1 });
+      const { canvas } = await render(p, (width + 0.001) / v.width);
+      try {
+        capped ||= canvas.width < width;
+        const data = await bytes(await toBlob(canvas, 'image/jpeg', quality / 100));
+        requireThat(
+          (used += data.length) < LIMIT.bytes,
+          'Reduce width or quality for this document.'
+        );
+        const image = await out.embedJpg(data);
+        out.addPage([v.width, v.height]).drawImage(image, { width: v.width, height: v.height });
+      } finally {
+        release(canvas);
+        p.cleanup();
+      }
+      await tick();
+    }
+  });
+  let result = await savePdf(file, 'compressed', out);
+  const rendered = result.blob.size;
+  let method =
+    'Rasterized at ' +
+    width +
+    ' px and ' +
+    quality +
+    '% JPEG quality.' +
+    (capped ? ' Device size caps applied.' : '');
+  if (rendered > file.size && o.native) {
+    try {
+      const native = await rewrite(job, 'compress', 'compressed');
+      if (native.blob.size < rendered) {
+        result = native;
+        method = 'Native PDF was smaller than the rasterized copy. ' + (native.message || '');
+      }
+    } catch (e) {
+      if (job.signal.aborted) throw e;
+      method += ' Native compression unavailable.';
+    }
+  }
+  if (result.blob.size >= file.size && !o.force) {
+    result = pdfResult(file, 'original', file);
+    method = 'No smaller result. Original retained.';
+  }
+  result.displaySize = human(result.blob.size);
+  result.message =
+    method +
+    ' ' +
+    human(file.size) +
+    ' → ' +
+    result.displaySize +
+    ' (' +
+    result.blob.size.toLocaleString('en-US') +
+    ' bytes).';
+  return result;
 }

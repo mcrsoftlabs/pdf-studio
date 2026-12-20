@@ -31,6 +31,20 @@ export function paintMarks(canvas, view, marks) {
       for (const [u, v] of m.pts) ctx.lineTo(u * W, v * H);
       if (m.pts.length === 1) ctx.lineTo(a * W + 0.05, b * H + 0.05);
       ctx.stroke();
+    } else if (m.mode === 'seal') {
+      const w = Math.min(
+          W * m.fraction,
+          ((H - (m.stampDate ? 16 : 0)) * m.image.width) / m.image.height
+        ),
+        h = (w * m.image.height) / m.image.width;
+      const left = clamp(a * W - w / 2, 0, W - w),
+        top = clamp(b * H - h / 2, 0, H - h - (m.stampDate ? 16 : 0));
+      ctx.drawImage(m.image, left, top, w, h);
+      if (m.stampDate) {
+        ctx.font = '11px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(m.stampDate, left + w / 2, top + h + 12);
+      }
     } else if (['text', 'date', 'typed'].includes(m.mode)) {
       ctx.font =
         (m.mode === 'typed' ? 'italic ' : '') +
@@ -107,12 +121,15 @@ export class Stage {
         case 'fit':
         case 'more':
         case 'less':
-          this.zoom = act === 'fit' ? 1 : clamp(this.zoom + (act === 'more' ? 0.25 : -0.25), 0.5, 3);
+          this.zoom =
+            act === 'fit' ? 1 : clamp(this.zoom + (act === 'more' ? 0.25 : -0.25), 0.5, 3);
           return this.go(this.index);
         case 'pan':
           this.pan = root.classList.toggle('pan-mode');
           $('[data-act="pan"]', root).setAttribute('aria-pressed', this.pan);
-          this.notice(this.pan ? 'Scroll mode. Tap the hand to resume marking.' : 'Marking enabled.');
+          this.notice(
+            this.pan ? 'Scroll mode. Tap the hand to resume marking.' : 'Marking enabled.'
+          );
           break;
         case 'undo':
           if (this.marks.length) this.redo.push(this.marks.pop());
@@ -130,7 +147,12 @@ export class Stage {
     let drag;
     this.scroll.onpointerdown = (e) => {
       if (!this.pan || e.pointerType !== 'mouse' || !this.paper.contains(e.target)) return;
-      drag = { x: e.clientX, y: e.clientY, left: this.scroll.scrollLeft, top: this.scroll.scrollTop };
+      drag = {
+        x: e.clientX,
+        y: e.clientY,
+        left: this.scroll.scrollLeft,
+        top: this.scroll.scrollTop,
+      };
       this.scroll.setPointerCapture(e.pointerId);
     };
     this.scroll.onpointermove = (e) => {
@@ -237,6 +259,8 @@ export class Stage {
       if (active || !e.isPrimary || e.button !== 0) return;
       const brush = this.brush();
       if (!brush?.mode) return;
+      if (brush.mode === 'seal' && !brush.image)
+        return this.notice('Draw or load a signature or seal first.');
       if (['text', 'date', 'typed'].includes(brush.mode) && !brush.text?.trim()) {
         this.notice('Enter text or a date before placing it.');
         return;
@@ -252,7 +276,8 @@ export class Stage {
         const pt = point(e),
           prev = active.pts.at(-1);
         if (
-          Math.hypot((pt[0] - prev[0]) * this.view.width, (pt[1] - prev[1]) * this.view.height) > 0.2
+          Math.hypot((pt[0] - prev[0]) * this.view.width, (pt[1] - prev[1]) * this.view.height) >
+          0.2
         )
           active.pts.push(pt);
       } else active.pts[1] = point(e);
@@ -267,7 +292,7 @@ export class Stage {
       active.pts.push(point(e));
       const [, , w, h] = rect(active);
       if (
-        ['draw', 'text', 'typed', 'date'].includes(active.mode) ||
+        ['draw', 'text', 'typed', 'date', 'seal'].includes(active.mode) ||
         (w * this.view.width > 2 && h * this.view.height > 2)
       ) {
         this.marks.push(active);

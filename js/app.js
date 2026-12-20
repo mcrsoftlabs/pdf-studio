@@ -126,7 +126,8 @@ function home() {
         (t.name + ' ' + t.description + ' ' + t.category).toLowerCase().includes(q)
     );
     $('#count').textContent = list.length;
-    for (const b of $$('button', filters)) b.setAttribute('aria-pressed', b.dataset.filter === filter);
+    for (const b of $$('button', filters))
+      b.setAttribute('aria-pressed', b.dataset.filter === filter);
     for (const b of $$('button', views)) b.setAttribute('aria-pressed', b.dataset.view === view);
     cards.className = view;
     cards.innerHTML = list.length
@@ -214,7 +215,7 @@ function about() {
     <div class="info-grid">
     <section class="panel"><h2>${icon('shield-check')} Your files</h2>
     <p>PDF operations run in this tab and local workers. No document uploads, tracking scripts or cloud AI services are used.</p>
-    <p>Closing or reloading clears the working files. Your downloads remain on the device. Settings, favorites and saved workflow options stay in this browser. Fonts you save stay in this browser until forgotten or site storage is cleared. Use a trusted origin for sensitive files.</p>
+    <p>Closing clears in-memory files. Optional Auto Save keeps unencrypted recovery copies in this browser. Manage them in Edit PDF before opening a file. Saved seals use a separate passphrase. Your downloads remain on the device. Settings, favorites and saved workflow options stay in this browser. Fonts you save stay in this browser until forgotten or site storage is cleared. Use a trusted origin for sensitive files.</p>
     ${button('forget', 'trash-2', 'Clear working files')}</section>
     <section class="panel"><h2>${icon('download')} Work offline</h2>
     <p>The shell is saved on first visit. Other tools and language packs are saved when used. Prepare the whole app now to use every bundled tool offline, including OCR and translation (about 112 MiB).</p>
@@ -230,7 +231,7 @@ function about() {
   $('#forget').onclick = () => {
     state.files = [];
     state.output = null;
-    notice('Working files cleared.');
+    notice('Working files cleared. Saved drafts and seals remain.');
   };
   $('#prepare').onclick = prepare;
   if ($('#install')) $('#install').onclick = () => installEvent?.prompt();
@@ -246,7 +247,10 @@ async function prepare() {
     const ready = await Promise.race([
       navigator.serviceWorker.ready,
       new Promise((_, reject) =>
-        setTimeout(() => reject(Error('Offline worker unavailable. Reload on a connection.')), 18000)
+        setTimeout(
+          () => reject(Error('Offline worker unavailable. Reload on a connection.')),
+          18000
+        )
       ),
     ]);
     const channel = new MessageChannel();
@@ -287,14 +291,21 @@ async function route() {
   state.output = null;
   const hash = location.hash.slice(1);
   const tool = hash.startsWith('tool/') ? byId(hash.slice(5)) : null;
-  const tab = tool ? 'studio' : ['studio', 'workflows', 'ai', 'about'].includes(hash) ? hash : 'tools';
+  const tab = tool
+    ? 'studio'
+    : ['studio', 'workflows', 'ai', 'about'].includes(hash)
+      ? hash
+      : 'tools';
   for (const a of $$('nav a')) {
     if (a.hash === '#' + tab) {
       a.setAttribute('aria-current', 'page');
       a.scrollIntoView({ inline: 'nearest', block: 'nearest' });
     } else a.removeAttribute('aria-current');
   }
-  document.title = (tool?.name || $('nav [aria-current]').textContent) + ' · PDF Studio v'+globalThis.PDFSTUDIO_VERSION;
+  document.title =
+    (tool?.name || $('nav [aria-current]').textContent) +
+    ' · PDF Studio v' +
+    globalThis.PDFSTUDIO_VERSION;
   window.scrollTo(0, 0);
   main.replaceChildren();
   try {
@@ -342,7 +353,8 @@ window.addEventListener('drop', (e) => {
   if (!dragFile(e)) return;
   e.preventDefault();
   $('#drop').hidden = true;
-  if (!state.busy && state.drop && e.dataTransfer.files.length) state.drop([...e.dataTransfer.files]);
+  if (!state.busy && state.drop && e.dataTransfer.files.length)
+    state.drop([...e.dataTransfer.files]);
 });
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();

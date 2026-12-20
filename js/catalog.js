@@ -7,6 +7,20 @@ const groups = {
     ['organize', 'Organize PDF', 'Arrange, add, rotate, or remove pages.', 'layout-grid', 'purple'],
   ],
   Optimize: [
+    [
+      'cleanup',
+      'Remove Blank & Duplicate Pages',
+      'Review blank pages and visual duplicates before removal.',
+      'files',
+      'teal',
+    ],
+    [
+      'resize-a4',
+      'Resize PDF to A4',
+      'Fit each page on A4 with adjustable margins.',
+      'crop',
+      'blue',
+    ],
     ['compress', 'Compress PDF', 'Compress to a target size in KB or MB.', 'minimize-2', 'red'],
     ['pdf-a', 'PDF to PDF/A', 'Prepare a copy for long-term storage.', 'file-check-2', 'indigo'],
     ['repair', 'Repair PDF', 'Recover a damaged PDF file.', 'wrench', 'orange'],
@@ -24,7 +38,13 @@ const groups = {
     ['excel-to-pdf', 'Excel to PDF', 'Convert worksheets into PDF tables.', 'sheet', 'green'],
     ['jpg-to-pdf', 'Image to PDF', 'Combine JPG, PNG, or WebP images.', 'image', 'purple'],
     ['html-to-pdf', 'HTML to PDF', 'Capture the content of an HTML file.', 'code-xml', 'orange'],
-    ['scan', 'Scan to PDF', 'Detect edges, straighten photos and reduce shadows.', 'scan-line', 'teal'],
+    [
+      'scan',
+      'Scan to PDF',
+      'Detect edges, straighten photos and reduce shadows.',
+      'scan-line',
+      'teal',
+    ],
   ],
   'Convert from PDF': [
     ['pdf-to-word', 'PDF to Word', 'Export editable text to DOCX.', 'file-output', 'blue'],
@@ -36,7 +56,13 @@ const groups = {
       'orange',
     ],
     ['pdf-to-excel', 'PDF to Excel', 'Extract rows of data to XLSX.', 'table-2', 'green'],
-    ['pdf-to-jpg', 'PDF to Image', 'Save pages as high-quality JPG images.', 'file-image', 'purple'],
+    [
+      'pdf-to-jpg',
+      'PDF to Image',
+      'Save pages as high-quality JPG images.',
+      'file-image',
+      'purple',
+    ],
     [
       'pdf-to-markdown',
       'PDF to Markdown',
@@ -46,8 +72,20 @@ const groups = {
     ],
   ],
   Edit: [
-    ['edit', 'Edit PDF', 'Edit or delete PDF text. Add shapes and whiteout.', 'square-pen', 'purple'],
-    ['sign', 'Sign PDF', 'Draw a signature or add a date stamp.', 'signature', 'blue'],
+    [
+      'edit',
+      'Edit PDF',
+      'Edit or delete PDF text. Add shapes and whiteout.',
+      'square-pen',
+      'purple',
+    ],
+    [
+      'sign',
+      'Smart Signature & Seal',
+      'Sign PDF, reuse seals and place dates on one or more pages.',
+      'signature',
+      'blue',
+    ],
     ['watermark', 'Watermark', 'Stamp pages with custom text.', 'stamp', 'teal'],
     ['crop', 'Crop PDF', 'Trim the visible page area.', 'crop', 'orange'],
     ['forms', 'PDF Forms', 'Fill, create, or flatten form fields.', 'list-checks', 'indigo'],
@@ -57,8 +95,25 @@ const groups = {
     ['protect', 'Protect PDF', 'Encrypt a PDF with AES-256.', 'lock-keyhole', 'teal'],
     ['redact', 'Redact PDF', 'Permanently remove selected content.', 'rectangle-horizontal', 'red'],
   ],
+  Office: [
+    [
+      'office',
+      'Office Tools',
+      'File numbers, Bates numbering, stamps and letterheads.',
+      'stamp',
+      'purple',
+    ],
+    ['nup', 'N-up PDF', 'Place 2, 4, 6 or 9 pages on each sheet.', 'layout-grid', 'blue'],
+    [
+      'booklet',
+      'Booklet Printing',
+      'Arrange double-sided sheets for folding.',
+      'book-open',
+      'teal',
+    ],
+  ],
   Intelligence: [
-    ['ocr', 'OCR PDF', 'Recognize text in scanned pages.', 'scan-text', 'blue'],
+    ['ocr', 'OCR PDF', 'Make searchable PDFs in English and Malayalam.', 'scan-text', 'blue'],
     ['compare', 'Compare PDF', 'Find visual and text differences.', 'columns-2', 'teal'],
     ['summarize', 'AI Summarizer', 'Read the key points of a document.', 'sparkles', 'purple'],
     ['translate', 'Translate PDF', 'Translate extracted text on device.', 'languages', 'indigo'],
@@ -88,13 +143,17 @@ export const tools = Object.entries(groups).flatMap(([category, list]) =>
 export const byId = (id) => tools.find((tool) => tool.id === id);
 // Prioritize the All tools view without changing category or menu order.
 const first = [
-  'compress', 'organize', 'merge', 'split', 'edit',
-  'pdf-to-word', 'pdf-to-excel', 'pdf-to-jpg', 'jpg-to-pdf',
+  'compress',
+  'organize',
+  'merge',
+  'split',
+  'edit',
+  'pdf-to-word',
+  'pdf-to-excel',
+  'pdf-to-jpg',
+  'jpg-to-pdf',
 ];
-export const allTools = [
-  ...first.map(byId),
-  ...tools.filter((tool) => !first.includes(tool.id)),
-];
+export const allTools = [...first.map(byId), ...tools.filter((tool) => !first.includes(tool.id))];
 export const workflowIds = [
   'rotate',
   'organize',
@@ -104,6 +163,9 @@ export const workflowIds = [
   'page-numbers',
   'ocr',
   'pdf-a',
+  'resize-a4',
+  'nup',
+  'booklet',
   'protect',
 ];
 export function loadTool(id) {

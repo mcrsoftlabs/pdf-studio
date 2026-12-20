@@ -23,6 +23,14 @@ const CORE = [
 ];
 const OPTIONAL = [
   'js/scanner.js',
+  'js/print-layout.js',
+  'js/storage.js',
+  'js/seals.js',
+  'js/tools/cleanup.js',
+  'js/tools/resize-a4.js',
+  'js/tools/nup.js',
+  'js/tools/booklet.js',
+  'js/tools/office.js',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-512.png',
@@ -47,6 +55,8 @@ const OPTIONAL = [
 const EDITOR = [
   'js/tools/edit.js',
   'js/editor/client.js',
+  'js/editor/tabs.js',
+  'js/editor/adjust.js',
   'js/editor/embedding.js',
   'lib/harfbuzz/index.mjs',
   'lib/harfbuzz/harfbuzz.js',
@@ -77,8 +87,8 @@ function editorRequest(key) {
 }
 async function checkEditor(path, response) {
   const marker = {
-    'js/editor/toolbar.js': 'data-editor-version=',
-    'js/tools/edit.js': 'restoreFonts',
+    'js/editor/toolbar.js': 'Edit image',
+    'js/tools/edit.js': 'workspaceTabs',
     'js/editor/advanced.js': 'detectedFace',
     'js/editor/objects.js': 'encodeLines',
     'js/editor/fonts.js': 'restoreFonts',

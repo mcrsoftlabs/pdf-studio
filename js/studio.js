@@ -77,7 +77,9 @@ function syncBrush(form, id) {
 export async function workspace({ main, id, signal, go, reload }) {
   const t = byId(id) || studio,
     viewer = t === studio;
-  state.files = state.files.filter((f) => compatible(f, t.accept)).slice(0, t.multi ? undefined : 1);
+  state.files = state.files
+    .filter((f) => compatible(f, t.accept))
+    .slice(0, t.multi ? undefined : 1);
   const head = `<a class="back" href="#tools">${icon('arrow-left', 16)} All tools</a>
     <div class="title-row"><div class="page-title">${toolIcon(t, 25)}<h1>${t.name}</h1></div>${chooser(t.id)}</div>`;
   const files = state.files,
@@ -99,6 +101,7 @@ export async function workspace({ main, id, signal, go, reload }) {
     main.innerHTML =
       head + `<p class="lead">${esc(note)}</p><div id="dropzone" class="dropzone"></div>`;
     dropzone(t, add);
+    if (module.empty) module.empty({ main, signal, reload });
     $('#tool-select').onchange = (e) => go(e.target.value);
     return;
   }
@@ -130,7 +133,7 @@ export async function workspace({ main, id, signal, go, reload }) {
     stage = new Stage(
       $('#stage'),
       file,
-      module.brush ? () => module.brush(values(form)) : null,
+      module.brush ? () => module.brush(values(form), form) : null,
       notice
     );
     signal.addEventListener('abort', () => stage.close(), { once: true });

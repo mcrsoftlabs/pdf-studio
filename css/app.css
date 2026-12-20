@@ -1773,3 +1773,131 @@ dialog button {
   margin: 14px 0 0;
   text-align: center;
 }
+.manual-compress,
+.seal-panel,
+.drafts,
+.desk-tabs {
+  padding: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 14px;
+  margin: 14px 0;
+  min-width: 0;
+}
+.manual-compress {
+  background: var(--soft);
+}
+.manual-compress output,
+.image-adjust output {
+  float: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--link);
+}
+.field input[type='range'],
+.image-adjust input[type='range'] {
+  display: block;
+  accent-color: var(--accent);
+  height: 30px;
+  padding: 0;
+  width: 100%;
+  margin: 2px 0;
+  border: 0;
+}
+.seal-pad {
+  width: 100%;
+  margin: 14px 0;
+  border: 1px dashed #8995a7;
+  border-radius: 10px;
+  background: white;
+  touch-action: none;
+  cursor: crosshair;
+}
+.seal-panel summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+}
+.seal-panel .row,
+.drafts .row {
+  margin: 10px 0;
+}
+.seal-panel button,
+.drafts button,
+.review-pages button,
+.desk-tabs button {
+  font-size: 13px;
+  min-height: 38px;
+  padding: 7px 11px;
+}
+.seal-panel [role='status'],
+.review-pages,
+.drafts,
+.desk-tabs {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.seal-panel input,
+.seal-panel select {
+  max-width: 100%;
+}
+.review-pages {
+  max-height: 340px;
+  overflow: auto;
+}
+.review-pages .row {
+  margin: 6px 0;
+}
+.desk-tabs {
+  padding: 10px 12px;
+}
+.desk-tabs label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tab-names {
+  display: flex;
+  overflow-x: auto;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+.tab-names button {
+  white-space: nowrap;
+  max-width: 215px;
+  flex: 0 0 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+.tab-names button[aria-pressed='true'] {
+  background: var(--soft);
+  color: var(--link);
+  border-color: var(--accent);
+}
+.desk-editor {
+  min-width: 0;
+}
+.image-adjust {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 18px;
+  margin: 12px 0;
+}
+.ed #ed-image .image-adjust label {
+  display: block;
+  font-size: 12px;
+  min-width: 0;
+}
+.desk-tabs input,
+.review-pages input,
+.seal-panel input {
+  accent-color: var(--accent);
+}
+@media (max-width: 440px) {
+  .image-adjust {
+    grid-template-columns: 1fr;
+  }
+  .seal-panel {
+    padding: 10px;
+  }
+}

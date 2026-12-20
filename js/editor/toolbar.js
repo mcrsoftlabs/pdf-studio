@@ -33,9 +33,6 @@ export function markup(file) {
   <div class="ed-head">
     <div class="ed-doc">${icon('file-text', 20)}<div><strong title="${esc(file.name)}">${esc(file.name)}</strong><small id="ed-state">${sizeOf(file.size)}</small></div></div>
     <div class="ed-actions">
-      ${btn('import', 'folder-open', 'Import PDF')}
-      ${btn('clear', 'x', 'Clear PDF', 'Clear PDF')}
-      <i></i>
       ${btn('undo', 'undo-2', 'Undo', 'Undo (Ctrl+Z)')}
       ${btn('redo', 'redo-2', 'Redo', 'Redo (Ctrl+Y)')}
       ${btn('delete', 'trash-2', 'Delete Selected', 'Delete Selected', 'ed-delete')}
@@ -45,6 +42,10 @@ export function markup(file) {
   <div class="ed-quick ed-strip" role="group" aria-label="Quick actions">
     ${btn('find', 'search', 'Find &amp; Replace', 'Find and replace (Ctrl+F)')}
     ${btn('insert', 'image', 'Insert image')}
+    ${btn('adjust', 'image', 'Edit image')}
+    ${btn('swap', 'replace', 'Replace image')}
+    ${btn('front', 'arrow-up', 'To front')}
+    ${btn('back', 'arrow-down', 'To back')}
     ${btn('copy', 'copy', 'Copy', 'Copy selection (Ctrl+C)')}
     ${btn('paste', 'paste', 'Paste', 'Paste object (Ctrl+V)')}
     <span id="ed-font-info"></span>

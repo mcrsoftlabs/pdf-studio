@@ -26,7 +26,9 @@ export function controls(fields = [], opts = {}) {
       const value = opts[f.key] ?? f.value;
       const common = `data-key="${esc(f.key)}" ${f.required ? 'required' : ''} ${f.placeholder ? 'placeholder="' + esc(f.placeholder) + '"' : ''}`;
       let element;
-      if (f.type === 'select')
+      if (f.type === 'range')
+        element = `<input ${common} type="range" min="${f.min}" max="${f.max}" step="${f.step}" value="${Number(value)}">`;
+      else if (f.type === 'select')
         element = `<select ${common}>${Object.entries(f.values)
           .map(
             ([v, s]) =>
@@ -47,7 +49,11 @@ export function values(el) {
   return Object.fromEntries(
     $$('[data-key]', el).map((f) => [
       f.dataset.key,
-      f.type === 'checkbox' ? f.checked : f.type === 'number' ? f.valueAsNumber : f.value,
+      f.type === 'checkbox'
+        ? f.checked
+        : ['number', 'range'].includes(f.type)
+          ? f.valueAsNumber
+          : f.value,
     ])
   );
 }
