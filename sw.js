@@ -196,7 +196,20 @@ async function route(req, path, nav) {
   try {
     const editor = editorCode.has(path);
     const request = editor ? new Request(editorRequest(req.url), req) : req;
-    const response = await network(request, asset ? 0 : 5000);
+    // Network first. A slow connection should not stall an already cached tool.
+    // Keep the full timeout for cold loads, navigation and version checks.
+    const quick =
+      !nav &&
+      !req.headers.has('Authorization') &&
+      (PREVIEWS.includes(path) || (known.has(path) && path.startsWith('js/tools/')));
+    const local = quick ? await match(cache, key) : null;
+    let response;
+    try {
+      response = await network(request, asset ? 0 : local ? 160 : 5000);
+    } catch (error) {
+      if (local) return local;
+      throw error;
+    }
     if (editor && !cacheable(response)) {
       return (await match(cache, key)) || unavailable(false);
     }

@@ -84,9 +84,6 @@ export async function workspace({ main, id, signal, go, reload }) {
     <div class="title-row"><div class="page-title">${toolIcon(t, 25)}<h1>${t.name}</h1></div>${chooser(t.id)}</div>`;
   const files = state.files,
     file = files[0];
-  main.innerHTML = head + '<p role="status">Loading…</p>';
-  const module = viewer ? {} : await loadTool(t.id);
-  if (signal.aborted) return;
   const add = (batch) => {
     if (signal.aborted || state.busy) return;
     if (t.id === 'compare' && batch.length + files.length > 2) {
@@ -96,17 +93,37 @@ export async function workspace({ main, id, signal, go, reload }) {
     if (acceptBatch(batch, t.accept, t.multi, t.multi)) reload();
   };
   state.drop = add;
+  // The picker only needs the catalog. Keep it interactive while the tool loads.
+  main.innerHTML =
+    head +
+    (file
+      ? `<div class="panel" role="status"><strong>${esc(file.name)}</strong><p>Opening ${files.length > 1 ? files.length + ' files' : 'file'} on this device…</p></div>`
+      : `<p class="lead">${esc(t.description)}</p><div id="dropzone" class="dropzone"></div>`);
+  $('#tool-select').onchange = (e) => go(e.target.value);
+  if (!file) dropzone(t, add);
+
+  const pending = viewer ? {} : loadTool(t.id);
+  // Overlap imports with file selection, reusing the browser's module registry.
+  if (['merge', 'organize', 'rotate', 'split'].includes(t.id)) {
+    import('./pages/board.js').catch(() => {});
+    import('./pages/preview.js').then((m) => m.loadPreviewStyles()).catch(() => {});
+  }
+  const module = await pending;
+  if (signal.aborted) return;
   const note = module.note || t.description;
   if (!file) {
-    main.innerHTML =
-      head + `<p class="lead">${esc(note)}</p><div id="dropzone" class="dropzone"></div>`;
-    dropzone(t, add);
+    // Keep the original button (focus, pending chooser and drag target) intact.
+    if (module.note && module.note !== t.description) {
+      const help = document.createElement('p');
+      help.className = 'note';
+      help.textContent = module.note;
+      $('#dropzone').after(help);
+    }
     if (module.empty) module.empty({ main, signal, reload });
-    $('#tool-select').onchange = (e) => go(e.target.value);
     return;
   }
   if (module.mount) {
-    main.innerHTML = head + '<div id="custom-tool"></div>';
+    main.innerHTML = head + '<div id="custom-tool"><p role="status">Preparing preview…</p></div>';
     $('#tool-select').onchange = (e) => go(e.target.value);
     return module.mount({ root: $('#custom-tool'), file, signal, add, go, reload });
   }
