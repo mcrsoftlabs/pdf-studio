@@ -1,4 +1,4 @@
-import { remember, ml, title, category } from './dashboard.js';
+import { ml, title, category } from './dashboard.js';
 import { $, $$, esc, errorText } from './core.js';
 import { icon } from './icons.js';
 import { tools, categories, byId, loadTool } from './catalog.js';
@@ -87,7 +87,6 @@ export async function workspace({ main, id, signal, go, reload }) {
     <div class="title-row"><div class="page-title">${toolIcon(t, 25)}<h1>${title(t)}</h1></div>${chooser(t.id)}</div>`;
   const files = state.files,
     file = files[0];
-  remember(file);
   const add = (batch) => {
     if (signal.aborted || state.busy) return;
     if (t.id === 'compare' && batch.length + files.length > 2) {

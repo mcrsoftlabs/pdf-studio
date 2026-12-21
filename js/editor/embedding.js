@@ -151,6 +151,7 @@ function unicodeMap(chars) {
   return body + 'endcmap CMapName currentdict /CMap defineresource pop end end';
 }
 const files = {
+  'Anek Malayalam': 'AnekMalayalam',
   Meera: 'Meera-Regular',
   'Noto Sans Malayalam': 'NotoSansMalayalam-Regular',
   Manjari: 'Manjari',
@@ -178,6 +179,8 @@ async function load(name) {
 export function preload() {
   return Promise.allSettled(
     [
+      'AnekMalayalam-400',
+      'AnekMalayalam-700',
       'Meera-Regular',
       'NotoSansMalayalam-Regular',
       'Manjari-400',
@@ -222,7 +225,7 @@ export async function encodeLines(doc, fonts, o, lines) {
     const runs = [];
     for (const part of line.match(/[\u0d00-\u0d7f\u200c\u200d]+|[^\u0d00-\u0d7f\u200c\u200d]+/gu) ||
       []) {
-      let name = /[\u0d00-\u0d7f]/.test(part) ? main : 'Meera-Regular';
+      let name = o.face === 'Anek Malayalam' || /[\u0d00-\u0d7f]/.test(part) ? main : 'Meera-Regular';
       let font = pack(doc, fonts, name, await load(name)),
         groups = shape(font.font, part);
       if (!groups) return null;

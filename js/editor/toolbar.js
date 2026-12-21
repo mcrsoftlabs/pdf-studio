@@ -118,6 +118,7 @@ export function markup(file) {
           <option value="Times">Times</option>
           <option value="Courier">Courier</option></optgroup>
           <optgroup label="Malayalam · മലയാളം">
+            <option value="Anek Malayalam">Anek Malayalam</option>
             <option value="Meera">Meera</option>
             <option value="Manjari">Manjari</option>
             <option value="Noto Sans Malayalam">Noto Sans Malayalam</option>

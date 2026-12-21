@@ -1,8 +1,9 @@
 import '../version.js';
-import { dashboard, ordered, arrange, title, category, ml } from './dashboard.js';
+import { dashboard, title, category, ml } from './dashboard.js';
 import { $, $$, LOCAL, ROOT, esc, errorText } from './core.js';
 import { icon } from './icons.js';
-import { tools, categories, byId, loadTool } from './catalog.js';
+import { store } from './storage.js';
+import { tools, allTools, categories, byId, loadTool } from './catalog.js';
 import { state, button, notice, chooseFiles, acceptBatch, toolIcon } from './ui.js';
 import { workspace } from './studio.js';
 import { workflows } from './workflows.js';
@@ -82,7 +83,7 @@ function openFromHome(files) {
 }
 function home() {
   main.replaceChildren($('#home').content.cloneNode(true));
-  dashboard(main, openFromHome, home);
+  dashboard(main);
   state.drop = openFromHome;
   const faster = document.createElement('section');
   faster.className = 'faster';
@@ -134,7 +135,7 @@ function home() {
   const render = () => {
     const q = query.trim().toLowerCase();
     faster.hidden = Boolean(q) || filter !== 'All';
-    const list = (filter === 'All' ? ordered() : tools).filter(
+    const list = (filter === 'All' ? allTools : tools).filter(
       (t) =>
         (filter === 'All' ||
           filter === t.category ||
@@ -160,7 +161,6 @@ function home() {
       : `<div class="empty">${icon(filter === 'Favorites' ? 'star' : 'search-x', 32)}
       <h3>${filter === 'Favorites' && !q ? 'Star a tool to keep it here' : 'No matching tools'}</h3>
       <button type="button" id="reset">Show all tools</button></div>`;
-    if (filter === 'All' && !q) arrange(cards, render);
     if ($('#reset'))
       $('#reset').onclick = () => {
         filter = 'All';
@@ -232,7 +232,7 @@ function about() {
     <div class="info-grid">
     <section class="panel"><h2>${icon('shield-check')} Your files</h2>
     <p>PDF operations run in this tab and local workers. No document uploads, tracking scripts or cloud AI services are used.</p>
-    <p>Closing clears in-memory files. Optional Recent documents saves local copies until cleared from Dashboard settings or evicted. Optional Auto Save keeps unencrypted recovery copies in this browser. Manage them in Edit PDF before opening a file. Saved seals use a separate passphrase. Your downloads remain on the device. Settings, favorites and saved workflow options stay in this browser. Fonts you save stay in this browser until forgotten or site storage is cleared. Use a trusted origin for sensitive files.</p>
+    <p>Closing clears in-memory files. Optional Auto Save keeps unencrypted recovery copies in this browser. Manage them in Edit PDF before opening a file. Saved seals use a separate passphrase. Your downloads remain on the device. Settings, favorites and saved workflow options stay in this browser. Fonts you save stay in this browser until forgotten or site storage is cleared. Use a trusted origin for sensitive files.</p>
     ${button('forget', 'trash-2', 'Clear working files')}</section>
     <section class="panel"><h2>${icon('download')} Work offline</h2>
     <p>The shell is saved on first visit. Other tools and language packs are saved when used. Prepare the whole app now to use every bundled tool offline, including OCR and translation (about 112 MiB).</p>
@@ -248,8 +248,24 @@ function about() {
   $('#forget').onclick = () => {
     state.files = [];
     state.output = null;
-    notice('Working files cleared. Recent copies, saved drafts and seals remain.');
+    notice('Working files cleared. Previously stored copies, drafts and seals remain.');
   };
+  // Let prior users remove old copies without reading any PDF contents.
+  const forget = $('#forget');
+  store('recent', 'getAllKeys').then((keys) => {
+    if (!keys.length || !forget.isConnected) return;
+    const clear = document.createElement('button');
+    clear.textContent = 'Delete old Recent Documents copies (' + keys.length + ')';
+    clear.onclick = async () => {
+      if (!confirm('Delete previously saved Recent Documents copies from this browser?')) return;
+      try {
+        await store('recent', 'clear');
+        clear.remove();
+        notice('Old copies deleted. Drafts and downloads are unchanged.');
+      } catch { notice('Could not clear old copies.'); }
+    };
+    forget.after(clear);
+  }).catch(() => {});
   $('#prepare').onclick = prepare;
   if ($('#install')) $('#install').onclick = () => installEvent?.prompt();
 }

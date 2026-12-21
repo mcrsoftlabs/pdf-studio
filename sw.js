@@ -70,6 +70,8 @@ const OPTIONAL = [
   'fonts/editor-font-licenses.txt',
   'fonts/inter.woff2',
   'fonts/AnekMalayalam.woff2',
+  'fonts/AnekMalayalam-400.ttf',
+  'fonts/AnekMalayalam-700.ttf',
   'fonts/AnekMalayalam-OFL.txt',
   'fonts/caslon.woff2',
   'lib/pdf-lib.min.js',
@@ -113,11 +115,11 @@ function editorRequest(key) {
 }
 async function checkEditor(path, response) {
   const marker = {
-    'js/editor/toolbar.js': 'Grid & rulers',
+    'js/editor/toolbar.js': 'Anek Malayalam',
     'js/tools/edit.js': 'Apply layers',
     'js/editor/advanced.js': 'detectedFace',
     'js/editor/objects.js': 'encodeLines',
-    'js/editor/fonts.js': 'restoreFonts',
+    'js/editor/fonts.js': 'Anek Malayalam',
   }[path];
   if (!marker) return;
   const source = await response.clone().text();

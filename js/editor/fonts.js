@@ -8,6 +8,7 @@ const latin = new Map([
   ['Courier', '"Courier New", monospace'],
 ]);
 const bundled = new Map([
+  ['Anek Malayalam', ['AnekMalayalam-400.ttf', 'AnekMalayalam-700.ttf']],
   ['Meera', ['Meera-Regular.ttf']],
   ['Manjari', ['Manjari-400.woff2', 'Manjari-700.woff2']],
   ['Noto Sans Malayalam', ['NotoSansMalayalam-Regular.ttf']],
