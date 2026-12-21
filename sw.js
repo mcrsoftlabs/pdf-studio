@@ -69,6 +69,8 @@ const OPTIONAL = [
   'fonts/NotoSerifMalayalam-700.woff2',
   'fonts/editor-font-licenses.txt',
   'fonts/inter.woff2',
+  'fonts/AnekMalayalam.woff2',
+  'fonts/AnekMalayalam-OFL.txt',
   'fonts/caslon.woff2',
   'lib/pdf-lib.min.js',
   'lib/pdfjs/pdf.min.js',

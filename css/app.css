@@ -1,3 +1,12 @@
+/* Malayalam UI glyphs only. Latin text keeps Inter and Caslon. */
+@font-face {
+  font-family: 'Anek Malayalam';
+  src: url('../fonts/AnekMalayalam.woff2') format('woff2');
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0D00-0D7F, U+200C-200D, U+25CC;
+}
 @font-face {
   font-family: Inter;
   src: url('../fonts/inter.woff2') format('woff2');
@@ -35,6 +44,7 @@
 :root {
   font:
     15px/1.5 Inter,
+    'Anek Malayalam',
     system-ui,
     sans-serif;
   color-scheme: light;
@@ -389,7 +399,7 @@ nav a[aria-current]::after {
   pointer-events: none;
 }
 .hero h1 {
-  font-family: Caslon, Georgia, serif;
+  font-family: Caslon, 'Anek Malayalam', Georgia, serif;
   font-size: clamp(39px, 4vw, 55px);
   line-height: 1.18;
   font-weight: 400;
@@ -1091,6 +1101,7 @@ input[type='color'] {
 pre {
   font:
     14px/1.6 Inter,
+    'Anek Malayalam',
     system-ui,
     sans-serif;
   overflow: auto;
@@ -2219,6 +2230,9 @@ dialog button {
 }
 .pro-layers input[type='number'] {
   width: 6rem;
+}
+html[lang='ml'] :is(h1, h2, h3, .hero p) {
+  letter-spacing: normal;
 }
 html[lang='ml'] .tool h3,
 html[lang='ml'] .hero h1 {
