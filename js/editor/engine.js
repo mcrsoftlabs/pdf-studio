@@ -2,6 +2,8 @@
 // export can start from the same PDF, including pages with a non-zero crop box.
 import { init } from '../../lib/pdfium/index.browser.js';
 
+import { recovery, logicalOrder } from './malayalam.js';
+
 let pdf, memory, source, length, scratch, limits;
 function ensure(value, message = 'The PDF could not be processed.') {
   if (!value) throw new Error(message);
@@ -121,6 +123,9 @@ function attributes(text, i, geo, angle) {
 function readWords(page, geo) {
   const text = pdf.FPDFText_LoadPage(page);
   const words = [];
+  const recover = recovery(pdf, memory, scratch, alloc);
+  const visual = new Set();
+  const faces = new Map();
   if (!text) return { words };
   try {
     const count = pdf.FPDFText_CountChars(text);
@@ -202,7 +207,7 @@ function readWords(page, geo) {
       if (!word) {
         word = {
           id: i,
-          text: '',
+          text: '', raw: '',
           line,
           size,
           x,
@@ -217,7 +222,16 @@ function readWords(page, geo) {
         };
         words.push(word);
       }
-      word.text += ch;
+      let replacement = '';
+      if (/^(Meera|Manjari)/i.test(word.fontName) && object) {
+        if (!faces.has(word)) faces.set(word, pdf.FPDFTextObj_GetFont(object));
+      }
+      if (faces.has(word) && pdf.FPDFText_HasUnicodeMapError(text,i) === 1) {
+        replacement = recover(object, ch.codePointAt(0));
+        if (replacement) visual.add(faces.get(word));
+      }
+      word.raw += ch;
+      word.text += replacement || ch;
       word.l = Math.min(l, word.l);
       word.t = Math.max(t, word.t);
       word.r = Math.max(r, word.r);
@@ -229,6 +243,9 @@ function readWords(page, geo) {
       word.w = right - word.x;
       word.h = bottom - word.y;
       previous = { x, y, w, h };
+    }
+    for (const item of words) {
+      if (visual.has(faces.get(item))) item.text = logicalOrder(item.text);
     }
     return { words };
   } finally {
@@ -261,10 +278,10 @@ function removeWords(page, words, ids, geo) {
   // Refuse an edit if the removed characters differ from the intended selection.
   const remaining = words
     .filter((w) => !chosen.has(w.id))
-    .map((w) => w.text)
+    .map((w) => w.raw)
     .join('');
   const after = readWords(page, geo)
-    .words.map((w) => w.text)
+    .words.map((w) => w.raw)
     .join('');
   // PDFium can reorder runs in rotated pages. Count the actual glyphs there.
   ensure(
@@ -403,7 +420,7 @@ function render({ index, deleted, removedImages = [], scale }) {
           pixels,
           tooDense,
           images,
-          words: words.map(({ l, t, r, b, ...word }) => word),
+          words: words.map(({ l, t, r, b, raw, ...word }) => word),
         };
       } finally {
         pdf.FPDFBitmap_Destroy(bitmap);
@@ -423,7 +440,7 @@ function inspect({ index, deleted, validate }) {
         removeWords(page, words, deleted, geo);
         return {};
       }
-      return { geo, tooDense, words: words.map(({ l, t, r, b, ...word }) => word) };
+      return { geo, tooDense, words: words.map(({ l, t, r, b, raw, ...word }) => word) };
     })
   );
 }

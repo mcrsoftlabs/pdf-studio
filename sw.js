@@ -97,6 +97,7 @@ const EDITOR = [
   'js/editor/fonts.js',
   'js/editor/advanced.js',
   'js/editor/engine.js',
+  'js/editor/malayalam.js',
   'js/editor/objects.js',
   'js/editor/toolbar.js',
   'css/editor.css',
