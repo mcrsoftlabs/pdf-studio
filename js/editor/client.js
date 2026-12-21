@@ -18,11 +18,31 @@ export function loadStyles() {
   return style;
 }
 
-export function connect(signal) {
-  const worker = new Worker(new URL('./engine.js', import.meta.url), {
+// Only an empty runtime can be handed off. A document worker is never pooled.
+let spare;
+function createWorker() {
+  return new Worker(new URL('./engine.js', import.meta.url), {
     type: 'module',
     name: 'PDF Studio editor',
   });
+}
+export function primeEditor() {
+  loadStyles().catch(() => {});
+  if (spare || navigator.connection?.saveData) return;
+  const worker = createWorker();
+  const release = () => {
+    if (spare?.worker !== worker) return;
+    clearTimeout(spare.timer);
+    spare = null;
+    worker.terminate();
+  };
+  spare = { worker, timer: setTimeout(release, 45000) };
+  worker.onerror = release;
+}
+export function connect(signal) {
+  const worker = spare?.worker || createWorker();
+  clearTimeout(spare?.timer);
+  spare = null;
   let sequence = 0,
     closed = false;
   const pending = new Map();

@@ -127,27 +127,59 @@ export async function newPdf() {
   const { PDFDocument } = await pdfLib();
   return PDFDocument.create({ updateMetadata: false });
 }
-export async function viewPdf(file, password) {
+let sparePreview;
+async function previewEngine() {
   const engine = await import('../lib/pdfjs/pdf.min.js');
   engine.GlobalWorkerOptions.workerSrc = url('lib/pdfjs/pdf.worker.min.js');
-  const task = engine.getDocument({
-    data: await bytes(file),
-    password,
-    cMapUrl: url('lib/pdfjs/cmaps/'),
-    cMapPacked: true,
-    standardFontDataUrl: url('lib/pdfjs/standard_fonts/'),
-    isEvalSupported: false,
-    stopAtErrors: true,
-    useSystemFonts: false,
-    enableXfa: false,
-    canvasMaxAreaInBytes: LIMIT.pixels * 4,
-    maxImageSize: mobile ? 24000000 : 64000000,
-    verbosity: 0,
-  });
+  return engine;
+}
+// A single unused worker, retired if no file is chosen. Never reuse user data.
+export function primePreview() {
+  if (sparePreview || navigator.connection?.saveData) return;
+  previewEngine().then(engine => {
+    if (sparePreview) return;
+    const worker = new engine.PDFWorker();
+    const expire = () => {
+      if (sparePreview?.worker !== worker) return;
+      clearTimeout(sparePreview.timer);
+      sparePreview = null;
+      worker.destroy();
+    };
+    sparePreview = { worker, timer: setTimeout(expire, 45000) };
+    worker.promise.catch(expire);
+  }).catch(() => {});
+}
+export async function viewPdf(file, password) {
+  const [engine, data] = await Promise.all([previewEngine(), bytes(file)]);
+  const worker = sparePreview?.worker;
+  clearTimeout(sparePreview?.timer);
+  sparePreview = null;
+  let task;
   try {
-    return await task.promise;
+    task = engine.getDocument({
+      data, worker,
+      password,
+      cMapUrl: url('lib/pdfjs/cmaps/'),
+      cMapPacked: true,
+      standardFontDataUrl: url('lib/pdfjs/standard_fonts/'),
+      isEvalSupported: false,
+      stopAtErrors: true,
+      useSystemFonts: false,
+      enableXfa: false,
+      canvasMaxAreaInBytes: LIMIT.pixels * 4,
+      maxImageSize: mobile ? 24000000 : 64000000,
+      verbosity: 0,
+    });
+    const doc = await task.promise;
+    // PDF.js leaves a caller-provided worker alive after document shutdown.
+    if (worker) {
+      const destroy = doc.destroy.bind(doc);
+      let closing;
+      doc.destroy = () => closing ??= destroy().finally(() => worker.destroy());
+    }
+    return doc;
   } catch (e) {
-    await task.destroy();
+    try { await task?.destroy(); } finally { worker?.destroy(); }
     throw e;
   }
 }

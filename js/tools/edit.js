@@ -1607,8 +1607,6 @@ async function mountOne({ root, file, signal, go, session }) {
   });
   busy = false;
   await run('Opening PDF locally…', async () => {
-    warmFonts();
-    import('../editor/embedding.js').then((m) => m.preload()).catch(() => {});
     const result = await request('open', { file: await file.arrayBuffer() });
     total = result.total;
     const start = prior?.index || 0;
@@ -1620,6 +1618,11 @@ async function mountOne({ root, file, signal, go, session }) {
       )
     );
     await render(start, pages.get(start), prior?.zoom || 1);
+    setTimeout(() => {
+      if (signal.aborted || navigator.connection?.saveData) return;
+      warmFonts();
+      import('../editor/embedding.js').then((m) => m.preload()).catch(() => {});
+    }, 350);
     if (innerWidth <= 800 || innerHeight < 850) el('.ed').scrollIntoView({ block: 'start' });
   });
 }

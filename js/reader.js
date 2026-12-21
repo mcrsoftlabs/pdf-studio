@@ -16,7 +16,7 @@ import { icon } from './icons.js';
 import { chooseFiles, state } from './ui.js';
 import { exportNotes, printPages } from './reader-output.js';
 let styles;
-function loadStyles() {
+export function loadStyles() {
   if (!styles)
     styles = new Promise((resolve, reject) => {
       const link = document.createElement('link');

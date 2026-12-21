@@ -105,12 +105,14 @@ export function setup({ form, file, files, stage, signal, extra }) {
   meta.after(status);
   status.textContent = 'Checking document type and signatures…';
   (async () => {
+    // Let the first page paint before starting batch inspection.
+    await stage.ready;
     for (const f of files) {
       if (signal.aborted) return;
       const line = document.createElement('p');
       const prefix = files.length > 1 ? f.name + ' · ' : '';
       try {
-        const info = await inspect(f, signal);
+        const info = await inspect(f, signal, f === file && !stage.failed ? stage.pdf : null);
         line.textContent = prefix + describe(info);
         if (info.signed) {
           line.className = 'warning';

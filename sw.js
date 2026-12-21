@@ -213,11 +213,15 @@ const unavailable = (nav) =>
       },
     }
   );
-async function route(req, path, nav) {
+async function route(req, path, nav, writes) {
   const cache = await caches.open(CACHE);
   const key = path === '' ? absolute('index.html') : req;
   const asset = /^(lib|fonts|icons)\//.test(path);
-  if (asset) {
+  // Dynamic modules and worker scripts are pinned to this release.
+  const versioned = !nav && !req.headers.has('Authorization') &&
+    (editorCode.has(path) || PREVIEWS.includes(path) ||
+     (known.has(path) && !CORE.includes(path) && /^(js|css)\//.test(path)));
+  if (asset || versioned) {
     const hit = await match(cache, key);
     if (hit) return hit;
   }
@@ -253,7 +257,8 @@ async function route(req, path, nav) {
     ) {
       // Keep query variants out of persistent keys. Only our static inventory may be stored.
       try {
-        await cache.put(absolute(path || 'index.html'), response.clone());
+        // Deliver the response without waiting for the disk write.
+        writes.push(cache.put(absolute(path || 'index.html'), response.clone()).catch(() => {}));
       } catch {
         /* A full cache should not interrupt a live response. */
       }
@@ -275,7 +280,10 @@ self.addEventListener('fetch', (event) => {
   const path = u.pathname.slice(ROOT.pathname.length),
     nav = req.mode === 'navigate';
   if (!nav && !known.has(path) && !/^(js|css|lib|icons|fonts)\//.test(path)) return;
-  event.respondWith(route(req, path, nav).catch(() => unavailable(nav)));
+  const writes = [];
+  const response = route(req, path, nav, writes).catch(() => unavailable(nav));
+  event.waitUntil(response.then(() => Promise.allSettled(writes)));
+  event.respondWith(response);
 });
 // Explicit full offline preparation. Fetch in small batches to limit mobile peak RAM.
 self.addEventListener('message', (event) => {

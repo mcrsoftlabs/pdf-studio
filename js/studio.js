@@ -1,5 +1,5 @@
 import { ml, title, category } from './dashboard.js';
-import { $, $$, esc, errorText } from './core.js';
+import { $, $$, esc, errorText, primePreview } from './core.js';
 import { icon } from './icons.js';
 import { tools, categories, byId, loadTool } from './catalog.js';
 import { controls, values, valid } from './fields.js';
@@ -114,6 +114,14 @@ export async function workspace({ main, id, signal, go, reload }) {
     }
   }
 
+  if (t.id === 'edit') {
+    import('./editor/client.js').then(m => {
+      if (!signal.aborted) m.primeEditor();
+    }).catch(() => {});
+  } else if (t.accept === '.pdf' && t.id !== 'unlock') {
+    primePreview();
+  }
+  if (viewer) import('./reader.js').then(m => m.loadStyles()).catch(() => {});
   const pending = viewer ? {} : loadTool(t.id);
   // Overlap imports with file selection, reusing the browser's module registry.
   if (['merge', 'organize', 'rotate', 'split'].includes(t.id)) {

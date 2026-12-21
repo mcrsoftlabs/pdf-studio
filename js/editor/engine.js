@@ -13,12 +13,17 @@ function alloc(size) {
   return ensure(memory.wasmExports.malloc(size), 'Out of memory. Try a smaller PDF.');
 }
 
-async function open(data, caps) {
+async function initialize() {
   const res = await fetch(new URL('../../lib/pdfium/pdfium.wasm', import.meta.url));
   ensure(res.ok, 'Open Edit PDF online once to install the offline editor.');
   pdf = await init({ wasmBinary: await res.arrayBuffer() });
   pdf.PDFiumExt_Init();
   memory = pdf.pdfium;
+}
+// Boot during file selection. Retry a failed speculative fetch on actual open.
+const boot = initialize().then(() => true, () => false);
+async function open(data, caps) {
+  if (!(await boot)) await initialize();
   limits = caps;
   length = data.byteLength;
   source = alloc(length);

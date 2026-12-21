@@ -30,10 +30,10 @@ async function signature(file, signal) {
 function sample(n) {
   return [...new Set([1, Math.ceil(n / 2), n])];
 }
-async function examine(file, signal) {
+async function examine(file, signal, preview) {
   const signed = await signature(file, signal);
   const { OPS } = await import('../lib/pdfjs/pdf.min.js');
-  return withView(file, async (pdf) => {
+  const analyze = async (pdf) => {
     let text = 0,
       pictures = 0,
       scans = 0,
@@ -66,7 +66,7 @@ async function examine(file, signal) {
         if (image >= 3) heavy++;
         if (!chars && image) scans++;
       } finally {
-        p.cleanup();
+        if (!preview) p.cleanup();
       }
       await tick();
     }
@@ -87,12 +87,13 @@ async function examine(file, signal) {
         ? 'Keep Preserve text clarity on to retain selectable text.'
         : 'Try Scan cleanup. Review faint writing and colored seals before saving.';
     return { signed, type, text, ids, advice, pages: pdf.numPages };
-  });
+  };
+  return preview ? analyze(preview) : withView(file, analyze);
 }
-export async function inspect(file, signal) {
+export async function inspect(file, signal, preview) {
   let pending = profiles.get(file);
   if (!pending) {
-    pending = examine(file, signal);
+    pending = examine(file, signal, preview);
     profiles.set(file, pending);
     pending.catch(() => profiles.delete(file));
   }
