@@ -1,3 +1,4 @@
+import { targetBytes, clean, inspect, describe, warning } from '../compression-pro.js';
 import {
   newPdf,
   withView,
@@ -21,6 +22,13 @@ import { choose, field, number } from '../fields.js';
 import { rewrite } from '../qpdf.js';
 
 const sizes = {
+  50: '50 KB',
+  150: '150 KB',
+  250: '250 KB',
+  300: '300 KB',
+  750: '750 KB',
+  1500: '1.5 MB',
+  10000: '10 MB',
   100: '100 KB',
   200: '200 KB',
   500: '500 KB',
@@ -32,6 +40,7 @@ const sizes = {
 export const fields = [
   choose('level', 'Compression', {
     target: 'Target file size',
+    scan: 'Scan cleanup • image pages',
     manual: 'Manual Settings • rasterize',
     lossless: 'Lossless • keep text and forms',
     balanced: 'Balanced • image pages',
@@ -51,10 +60,25 @@ export const fields = [
   field('force', 'Allow larger output (force save)', 'checkbox', false),
   field('native', 'If rasterizing is larger, also try Native PDF', 'checkbox', true),
   choose('target', 'Target file size', sizes, '1000'),
-  number('custom', 'Custom size (KB)', 750, 1, 1000000),
+  choose('unit', 'Custom unit', { kb: 'KB', mb: 'MB' }),
+  number('custom', 'Custom size', 750, 0.001, 1000000),
   field('preserve', 'Preserve text clarity', 'checkbox', true),
   field('auto', 'Auto adjust image quality', 'checkbox', true),
   number('quality', 'Fixed JPEG quality (%)', 75, 15, 98),
+  field('cleanup', 'Clean scanned pages', 'checkbox', false),
+  choose(
+    'scanTone',
+    'Scan color',
+    { color: 'Color', gray: 'Grayscale', bw: 'Black & white' },
+    'gray'
+  ),
+  field('cutoff', 'Black & white threshold', 'range', 165, { min: 40, max: 240, step: 1 }),
+  field('ink', 'Keep colored ink • seals and signatures', 'checkbox', true),
+  field('shadows', 'Reduce shadows', 'checkbox', true),
+  field('whiten', 'Whiten background', 'checkbox', true),
+  field('noise', 'Reduce noise', 'checkbox', true),
+  field('sharp', 'Sharpen text', 'checkbox', true),
+  field('space', 'Simplify near-white blank areas', 'checkbox', true),
   field('strip', 'Remove document metadata (Info & XMP)', 'checkbox', false),
 ];
 export const note =
@@ -75,6 +99,52 @@ export function setup({ form, file, files, stage, signal, extra }) {
     human(file.size) +
     '</dd><dt>Total pages</dt><dd>…</dd>';
   form.prepend(meta);
+  const status = document.createElement('div');
+  status.className = 'cp-info';
+  status.setAttribute('role', 'status');
+  meta.after(status);
+  status.textContent = 'Checking document type and signatures…';
+  (async () => {
+    for (const f of files) {
+      if (signal.aborted) return;
+      const line = document.createElement('p');
+      const prefix = files.length > 1 ? f.name + ' · ' : '';
+      try {
+        const info = await inspect(f, signal);
+        line.textContent = prefix + describe(info);
+        if (info.signed) {
+          line.className = 'warning';
+          line.textContent = prefix + warning + ' ' + describe(info);
+        }
+      } catch {
+        line.textContent = prefix + 'Could not analyze this file.';
+      }
+      if (f === files[0]) status.replaceChildren();
+      status.append(line);
+    }
+  })();
+  control('custom').step = 'any';
+  control('unit').addEventListener('change', () => {
+    const c = control('custom');
+    if (c.value)
+      c.value = Number(
+        (Number(c.value) * (control('unit').value === 'mb' ? 0.001 : 1000)).toFixed(6)
+      );
+  });
+  const options = document.createElement('div');
+  options.className = 'cp-clean';
+  control('strip').parentElement.before(options);
+  for (const k of ['scanTone', 'cutoff', 'ink', 'shadows', 'whiten', 'noise', 'sharp', 'space'])
+    options.append(control(k).parentElement);
+  const cutoff = control('cutoff'),
+    reading = document.createElement('output');
+  cutoff.previousElementSibling.append(reading);
+  cutoff.oninput = () => (reading.textContent = ' · ' + cutoff.value);
+  cutoff.oninput();
+  const caution = document.createElement('small');
+  caution.textContent =
+    'Color retention uses a saturation estimate. Check faint writing, stamps and photos in the preview. Page margins stay unchanged.';
+  options.append(caution);
   stage.ready.then(() => {
     if (!signal.aborted) meta.lastChild.textContent = stage.pdf?.numPages ?? '—';
   });
@@ -128,19 +198,30 @@ export function setup({ form, file, files, stage, signal, extra }) {
     }
   }
   function toggle() {
-    panel.hidden = control('level').value !== 'manual';
+    const scan = control('level').value === 'scan';
+    panel.hidden = !scan && control('level').value !== 'manual';
+    panel.querySelector('strong').textContent = scan ? 'Scan resolution' : 'Manual Settings';
+    control('tone').parentElement.hidden = scan;
     const dpi = control('resolution').value === 'dpi',
       bw = control('tone').value === 'bw';
     for (const [key, show] of Object.entries({
       widthPx: !dpi,
       dpi,
-      threshold: bw,
-      jpegPct: !bw,
-      native: control('tone').value === 'color',
+      threshold: !scan && bw,
+      jpegPct: scan ? control('scanTone').value !== 'bw' || control('ink').checked : !bw,
+      native: !scan && control('tone').value === 'color',
     }))
       control(key).closest('label').hidden = !show;
     const enabled = control('level').value === 'target';
     group.hidden = !enabled;
+    const canClean = enabled && !control('preserve').checked;
+    control('cleanup').parentElement.hidden = !canClean;
+    options.hidden = !(scan || (canClean && control('cleanup').checked));
+    control('cutoff').parentElement.hidden = control('scanTone').value !== 'bw';
+    control('ink').parentElement.hidden = control('scanTone').value === 'color';
+    control('custom').min = control('unit').value === 'mb' ? '.001' : '1';
+    control('custom').max = control('unit').value === 'mb' ? '1000' : '1000000';
+    control('unit').parentElement.hidden = !enabled || target.value !== 'custom';
     for (const key of ['custom', 'quality', 'preserve', 'auto']) {
       const show =
         enabled &&
@@ -234,7 +315,7 @@ async function encode(img, goal, options, signal) {
     Math.sqrt(LIMIT.pixels / (img.width * img.height))
   );
   factor = maxFactor;
-  for (let attempt = 0; attempt < 8; attempt++) {
+  for (let attempt = 0; attempt < 10; attempt++) {
     signal?.throwIfAborted();
     const c = canvasFor(img.width, img.height, factor);
     try {
@@ -245,7 +326,7 @@ async function encode(img, goal, options, signal) {
       const sample = { blob, w: c.width, h: c.height, q, factor };
       if (blob.size <= goal) {
         if (!best || best.blob.size > goal || blob.size > best.blob.size) best = sample;
-        if (!upper || blob.size >= goal * 0.93) break;
+        if (!upper || blob.size >= goal * 0.975) break;
       } else {
         if (!best || blob.size < best.blob.size) best = sample;
         upper = sample;
@@ -294,13 +375,13 @@ async function preserve(job, source, limit, consider) {
   }
   if (!items.length) return;
   const total = items.reduce((s, i) => s + i.stream.contents.length, 0);
-  let budget = Math.max(0, limit - Math.max(0, source.size - total) - 1024);
-  for (let pass = 0; pass < 2; pass++) {
+  let budget = Math.max(0, limit - Math.max(0, source.size - total) - 480);
+  for (let pass = 0; pass < 3; pass++) {
     let changed = false;
     for (const [i, item] of items.entries()) {
       job.report(
         'Optimizing image ' + (i + 1) + ' of ' + items.length,
-        0.25 + (0.7 * (pass + i / items.length)) / 2
+        0.25 + (0.7 * (pass + i / items.length)) / 3
       );
       const goal = Math.max(800, (budget * item.stream.contents.length) / total);
       let img;
@@ -339,23 +420,31 @@ async function preserve(job, source, limit, consider) {
 }
 async function target(job) {
   const { options: o, file } = job;
-  const kb = Number(o.target === 'custom' ? o.custom : (o.target ?? 1000));
-  requireThat(Number.isInteger(kb) && kb >= 1 && kb <= 1000000, 'Enter a whole number of KB.');
+  const kb = targetBytes(o) / 1000;
   requireThat(
     o.auto !== false || (o.quality >= 15 && o.quality <= 98),
     'Choose JPEG quality from 15 to 98%.'
   );
-  const limit = kb * 1000;
+  const limit = targetBytes(o);
   let best = pdfResult(file, 'compressed', file),
     kind = 'Original retained.';
-  function consider(out, method = 'Selectable text retained.') {
+  function consider(out, method = 'Optimized embedded images without rasterizing pages.') {
     if (out.blob.size < best.blob.size) {
       best = out;
       kind = method;
     }
     return best.blob.size <= limit;
   }
-  if (file.size > limit) {
+  const cleanup = o.preserve === false && o.cleanup;
+  if (cleanup) {
+    const cleaned = await rasterTarget(job, limit);
+    if (cleaned.blob.size < file.size) {
+      best = cleaned;
+      kind = 'Cleaned image pages. Text selection and links are lost.';
+    } else
+      kind =
+        'Cleanup would increase size. Original retained. Use Scan cleanup with force save for a larger copy.';
+  } else if (file.size > limit) {
     try {
       consider(await rewrite(job, 'compress', 'compressed'), 'Lossless compression.');
     } catch (e) {
@@ -363,32 +452,19 @@ async function target(job) {
     }
     job.signal?.throwIfAborted();
     if (best.blob.size > limit) {
-      if (o.preserve !== false) await preserve(job, best.blob, limit, consider);
-      else {
-        let scale = 1.85,
-          q = o.auto === false ? o.quality / 100 : 0.86;
-        for (let i = 0; i < 5; i++) {
-          const pdf = await flatten(
-            {
-              ...job,
-              report: (text, p) =>
-                job.report('Pass ' + (i + 1) + ' · ' + text, 0.24 + (0.75 * (i + p)) / 5),
-            },
-            { scale, quality: q }
-          );
-          const out = await savePdf(file, 'compressed', pdf);
-          if (consider(out, 'Image-only PDF. Check readability before uploading.')) break;
-          if (scale <= 0.35) break;
-          const ratio = limit / out.blob.size;
-          scale = Math.max(0.35, scale * clamp(Math.sqrt(ratio), 0.42, 0.9));
-          if (o.auto !== false) q = Math.max(0.35, q * 0.79);
-        }
+      if (o.preserve !== false) {
+        await preserve(job, best.blob, limit, consider);
+      } else {
+        consider(
+          await rasterTarget(job, limit),
+          'Image-only PDF. Check readability before uploading.'
+        );
       }
     }
   }
   best.displaySize = human(best.blob.size);
   best.message =
-    (file.size <= limit
+    (!cleanup && file.size <= limit
       ? 'Already within target.'
       : best.blob.size <= limit
         ? 'Target met.'
@@ -410,7 +486,7 @@ export function run(job) {
 }
 async function compressOne(job) {
   const level = job.options.level;
-  if (level === 'manual') return manual(job);
+  if (level === 'manual' || level === 'scan') return manual(job);
   if (level === 'target') return target(job);
   const out =
     level === 'lossless'
@@ -423,8 +499,11 @@ async function compressOne(job) {
             level === 'strong' ? { quality: 0.52, scale: 1.12 } : { quality: 0.76, scale: 1.75 }
           )
         );
+  if (level === 'balanced' || level === 'strong')
+    out.dpi = (level === 'strong' ? '81' : '126') + ' DPI nominal · device caps apply';
   const delta = job.file.size - out.blob.size;
   if (delta <= 0) {
+    delete out.dpi;
     out.blob = job.file.slice(0, job.file.size, 'application/pdf');
     out.message = 'This setting did not reduce the file. The download preserves your original.';
   } else
@@ -444,7 +523,10 @@ async function manual(job) {
   const dpi = o.resolution === 'dpi' ? Number(o.dpi) : 0;
   if (o.resolution === 'dpi')
     requireThat([72, 96, 150, 200, 300].includes(dpi), 'Choose a supported DPI.');
-  const tone = o.tone || 'color';
+  const scan = o.level === 'scan';
+  const tone = scan ? (o.scanTone === 'bw' && !o.ink ? 'bw' : 'color') : o.tone || 'color';
+  let low = Infinity,
+    high = 0;
   const out = await newPdf();
   let used = 0,
     capped = false;
@@ -457,9 +539,13 @@ async function manual(job) {
       const scale = dpi ? dpi / 72 : width / v.width;
       const { canvas } = await render(p, scale + 0.000001);
       try {
+        const actual = Math.round((canvas.width * 72) / v.width);
+        low = Math.min(low, actual);
+        high = Math.max(high, actual);
+        if (scan) await clean(canvas, o, job.signal);
         capped ||= canvas.width + 1 < v.width * scale;
         if (tone !== 'color') {
-          used += await monochrome(out, canvas, v, o);
+          used += await monochrome(out, canvas, v, scan ? { ...o, tone, threshold: 128 } : o);
           requireThat(used < LIMIT.bytes, 'Reduce the resolution.');
           await tick();
           continue;
@@ -479,6 +565,7 @@ async function manual(job) {
     }
   });
   let result = await savePdf(file, 'compressed', out);
+  result.dpi = (low === high ? low : low + '–' + high) + ' DPI';
   const rendered = result.blob.size;
   let method =
     'Rasterized at ' +
@@ -487,7 +574,7 @@ async function manual(job) {
       ? ' · Black & white.'
       : (tone === 'gray' ? ' · Grayscale' : '') + ' · ' + quality + '% JPEG quality.') +
     (capped ? ' Device size caps applied.' : '');
-  if (rendered > file.size && o.native && tone === 'color') {
+  if (!scan && rendered > file.size && o.native && tone === 'color') {
     try {
       const native = await rewrite(job, 'compress', 'compressed');
       if (native.blob.size < rendered) {
@@ -503,6 +590,7 @@ async function manual(job) {
     result = pdfResult(file, 'original', file);
     method = 'No smaller result. Original retained.';
   }
+  if (scan && result.dpi) method = 'Scan cleanup · ' + o.scanTone + ' · ' + result.dpi + '.';
   result.displaySize = human(result.blob.size);
   result.message =
     method +
@@ -514,4 +602,82 @@ async function manual(job) {
     result.blob.size.toLocaleString('en-US') +
     ' bytes).';
   return result;
+}
+
+// Search a bounded scale/quality interval. Each attempt starts with the original pages.
+// Keep the highest fidelity candidate that fits, or the smallest one if none fit.
+async function rasterTarget(job, limit) {
+  const { file, options: o, signal } = job;
+  const { pages } = await inspect(file, signal);
+  const attempts = pages > 40 ? 4 : pages > 10 ? 6 : 8;
+  let lo = 0,
+    hi = 1,
+    t = clamp(Math.sqrt(limit / pages / 240000), 0.2, 1),
+    fit,
+    smallest;
+  for (let pass = 0; pass < attempts; pass++) {
+    signal.throwIfAborted();
+    const dpi = Math.round(45 + t * 195);
+    const quality = o.auto === false ? o.quality : Math.round(32 + t * 60);
+    const candidate = await renderTrial(job, dpi, quality, pass, attempts);
+    if (!smallest || candidate.blob.size < smallest.blob.size) smallest = candidate;
+    const ratio = candidate.blob.size / limit;
+    if (ratio <= 1) {
+      fit = candidate;
+      lo = t;
+      if (ratio >= 0.97 || t === 1) break;
+      if (hi === 1 && pass === 0) t = 1;
+      else t = (lo + hi) / 2;
+    } else {
+      hi = t;
+      if (t === 0) break;
+      if (!fit && (pass === attempts - 2 || t < 0.035)) t = 0;
+      else
+        t = fit
+          ? (lo + hi) / 2
+          : Math.min(t * 0.91, Math.max(0, (dpi / Math.sqrt(ratio) - 45) / 195));
+    }
+  }
+  return fit || smallest;
+}
+async function renderTrial(job, dpi, quality, pass, count) {
+  const { file, options: o, signal } = job;
+  const doc = await newPdf();
+  let used = 0,
+    min = Infinity,
+    max = 0;
+  await withView(file, async (pdf) => {
+    requireThat(pdf.numPages <= LIMIT.pages, 'Select fewer pages.');
+    for (let i = 1; i <= pdf.numPages; i++) {
+      signal.throwIfAborted();
+      job.report(
+        'Pass ' + (pass + 1) + ' · ' + dpi + ' DPI · page ' + i + ' / ' + pdf.numPages,
+        0.24 + (0.7 * (pass + (i - 1) / pdf.numPages)) / count
+      );
+      const page = await pdf.getPage(i);
+      const { canvas, view } = await render(page, dpi / 72);
+      try {
+        const actual = Math.round((canvas.width * 72) / view.width);
+        min = Math.min(min, actual);
+        max = Math.max(max, actual);
+        if (o.cleanup) await clean(canvas, o, signal);
+        if (o.cleanup && o.scanTone === 'bw' && !o.ink) {
+          used += await monochrome(doc, canvas, view, { tone: 'bw', threshold: 128 });
+        } else {
+          const b = await toBlob(canvas, 'image/jpeg', quality / 100);
+          used += b.size;
+          const image = await doc.embedJpg(await bytes(b));
+          doc
+            .addPage([view.width, view.height])
+            .drawImage(image, { width: view.width, height: view.height });
+        }
+        requireThat(used < LIMIT.bytes, 'Reduce resolution or split this document.');
+      } finally {
+        release(canvas);
+        page.cleanup();
+      }
+      await tick();
+    }
+  });
+  return savePdf(file, 'compressed', doc, { dpi: (min === max ? min : min + '–' + max) + ' DPI' });
 }

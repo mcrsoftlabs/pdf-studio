@@ -1,3 +1,4 @@
+import { targetBytes, inspect, searchStatus, warning } from './compression-pro.js';
 // Local compression controls, output review and sequential batch processing.
 import {
   LOCAL,
@@ -84,20 +85,55 @@ async function one(job, compress) {
   const { file, options: o, signal } = job;
   const cached = trial.get(file);
   if (cached?.key === JSON.stringify(o)) return cached.out;
+  const start = performance.now();
+  job.report('Checking the PDF and signature markers…', 0);
+  const info = await inspect(file, signal);
+  if (info.signed && !confirm(file.name + '\n' + warning + '\nContinue with a separate copy?'))
+    throw Error('Signed document skipped by user.');
+  signal.throwIfAborted();
   let out = await compress(job);
-  signal?.throwIfAborted();
+  signal.throwIfAborted();
+  const dpi = out.dpi;
+  const method = out.message;
   if (o.strip) {
-    const detail = o.level === 'manual' ? out.message.split('. ')[0] + '. ' : '';
     out = await stripInfo(file, out);
-    out.message =
-      detail +
-      'Document Info and XMP removed. Other hidden data may remain. PDF rewriting can increase size.';
-  }
-  if (o.level === 'target') {
-    const kb = Number(o.target === 'custom' ? o.custom : (o.target ?? 1000));
-    if (o.strip)
-      out.message += out.blob.size <= kb * 1000 ? ' Target met.' : ' Target not reached.';
-  }
+    out.message = 'Document Info and XMP removed. Other hidden data may remain.';
+  } else out.message = method;
+  const limit = o.level === 'target' ? targetBytes(o) : 0;
+  const text = await searchStatus(out.blob, info, signal);
+  if (
+    info.text &&
+    text === 'No selectable text detected' &&
+    o.level === 'target' &&
+    o.preserve !== false
+  )
+    throw Error('Could not confirm text retention. Try Lossless or keep the original.');
+  const elapsed = ((performance.now() - start) / 1000).toFixed(2);
+  out.stats = {
+    Document: info.type,
+    Original: size(file.size),
+    Output: size(out.blob.size) + ' (' + out.blob.size.toLocaleString('en-US') + ' bytes)',
+    'Space saved': delta(file.size, out.blob.size),
+    ...(limit
+      ? {
+          Target: size(limit),
+          'Target met': out.blob.size <= limit ? 'Yes' : 'No · adjust settings',
+        }
+      : {}),
+    Resolution: dpi || 'Native / varies by image',
+    'Text check': text,
+    Processing: elapsed + ' s',
+  };
+  if (o.strip && limit)
+    out.message += out.blob.size <= limit ? ' Target met.' : ' Target not reached.';
+  if (
+    info.signed &&
+    (out.blob.size !== file.size || o.strip || o.level === 'scan' || o.level === 'manual')
+  )
+    out.message += ' Original signature may be invalid. Keep the signed source.';
+  if (limit && out.blob.size > limit && o.preserve)
+    out.message +=
+      ' For a smaller image copy, disable Preserve text clarity. Check legibility before upload.';
   out.displaySize = size(out.blob.size);
   return out;
 }
@@ -118,8 +154,6 @@ export async function processPDFs(job, compress) {
     const prefix = i + 1 + ' / ' + files.length + ' · ' + file.name + ' · ';
     report(prefix + 'Checking PDF', i / files.length);
     try {
-      // Validate each PDF even if already smaller than the requested target.
-      await withView(file, async (pdf) => requireThat(pdf.numPages > 0, 'Empty PDF'));
       const out = await one(
         {
           ...job,
@@ -153,7 +187,15 @@ export async function processPDFs(job, compress) {
     rows
       .map((r) =>
         r.name
-          ? r.name + ' | ' + summary(r.file.size, r.out.blob.size) + ' | ' + r.out.message
+          ? r.name +
+            ' | ' +
+            summary(r.file.size, r.out.blob.size) +
+            ' | ' +
+            r.out.message +
+            ' | ' +
+            Object.entries(r.out.stats)
+              .map(([k, v]) => k + ' ' + v)
+              .join(' | ')
           : r.file.name + ' | Skipped: ' + r.error
       )
       .join('\r\n')
@@ -196,10 +238,30 @@ function review(host, rows) {
         save.onclick = () => download(out);
         item.append(save);
       }
+      const detail = document.createElement('details');
+      detail.open = rows.length === 1;
+      detail.className = 'cp-stats';
+      detail.innerHTML =
+        '<summary>Compression analysis</summary><dl>' +
+        Object.entries(out.stats)
+          .map(([k, v]) => '<dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd>')
+          .join('') +
+        '</dl>';
+      item.append(detail);
       const compare = document.createElement('button');
       compare.textContent = 'Before / After';
       compare.onclick = () => comparePages(file, out.blob, host);
       item.append(compare);
+      if (document.querySelector('#estimate-size')) {
+        const adjust = document.createElement('button');
+        adjust.textContent = 'Adjust & retry';
+        adjust.onclick = () => {
+          const level = document.querySelector('[data-key=level]');
+          level?.scrollIntoView({ block: 'center' });
+          level?.focus({ preventScroll: true });
+        };
+        item.append(adjust);
+      }
     }
     panel.append(item);
   }
@@ -210,6 +272,7 @@ function comparePages(file, blob, host, start = 1) {
   dialog.className = 'compression-compare';
   dialog.innerHTML = `<div class="row"><strong>Before / After</strong><button data-close>Close</button></div>
  <p></p><div class="row"><button data-prev aria-label="Previous page">‹</button><span></span><button data-next aria-label="Next page">›</button><button data-zoom>Zoom in</button></div>
+ <div class="row"><button data-layout aria-pressed="false">Slider view</button><label class="cp-slider" hidden>Original / Compressed <input aria-label="Comparison split" type="range" min="0" max="100" value="50"></label></div>
  <div class="compare-pair"><div>Original<section></section></div><div>Compressed<section></section></div></div><small role="status"></small>`;
   host.append(dialog);
   const q = (s) => dialog.querySelector(s),
@@ -230,6 +293,16 @@ function comparePages(file, blob, host, start = 1) {
   q('[data-close]').onclick = () => dialog.close();
   q('[data-zoom]').onclick = (e) => {
     e.target.textContent = dialog.classList.toggle('magnify') ? 'Fit' : 'Zoom in';
+  };
+  const split = q('.cp-slider input');
+  const pair = q('.compare-pair');
+  split.oninput = () => pair.style.setProperty('--cut', split.value + '%');
+  q('[data-layout]').onclick = (e) => {
+    const active = pair.classList.toggle('cp-slide');
+    q('.cp-slider').hidden = !active;
+    e.currentTarget.textContent = active ? 'Side by side' : 'Slider view';
+    e.currentTarget.setAttribute('aria-pressed', String(active));
+    for (const pane of panes) pane.scrollTo(0, 0);
   };
   panes.forEach(
     (pane, i) =>
@@ -254,7 +327,8 @@ function comparePages(file, blob, host, start = 1) {
           else panes[i].append(canvas);
         });
       }
-      q('small').textContent = 'Zoom and scroll either page to inspect details.';
+      q('small').textContent =
+        'Inspect details with zoom. In slider view, drag the divider control to compare the same area.';
     } catch (e) {
       q('small').textContent = errorText(e);
     }

@@ -43,6 +43,8 @@ const OPTIONAL = [
   'js/reader-output.js',
   'css/reader.css',
   'js/compression.js',
+  'js/compression-pro.js',
+  'js/tools/compress.js',
   'js/scanner.js',
   'js/print-layout.js',
 
