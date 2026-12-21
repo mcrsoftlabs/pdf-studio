@@ -46,6 +46,9 @@ export function markup(file) {
     ${btn('adjust', 'image', 'Edit image')}
     ${btn('swap', 'replace', 'Replace image')}
     ${btn('cycle', 'image', 'Next image')}
+    ${btn('layers', 'files', 'Layers')}
+    ${btn('grid', 'layout-grid', 'Grid & rulers')}
+    ${btn('paragraph', 'edit', 'Paragraph')}
     ${btn('front', 'arrow-up', 'To front')}
     ${btn('back', 'arrow-down', 'To back')}
     ${btn('copy', 'copy', 'Copy', 'Copy selection (Ctrl+C)')}

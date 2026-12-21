@@ -39,9 +39,9 @@ export function detectedFace(word) {
   const family = comparable((word.fontName || '').replace(/^[A-Z]{6}\+/, ''));
   const builtIn = [...bundled.keys()].find((f) => family.startsWith(comparable(f)));
   if (builtIn) return builtIn;
+  const base = (s) => comparable(s).replace(/(regular|bold|italic|oblique|medium|psmt|mt)+$/, '');
   for (const [key, name] of localFiles) {
-    if (family && comparable(name).replace(/regular$/, '') === family.replace(/regular$/, ''))
-      return key;
+    if (family && base(name) === base(family)) return key;
   }
   const match = [...device.keys()]
     .sort((a, b) => b.length - a.length)
@@ -51,6 +51,8 @@ export function detectedFace(word) {
     return /serif(?!.*sans)|rachana|anjali/.test(family) && !family.includes('sans')
       ? 'Noto Serif Malayalam'
       : 'Meera';
+  if (/times|garamond|baskerville|cambria|amasis|georgia|palatino/.test(family)) return 'Times';
+  if (/courier|mono|consolas/.test(family)) return 'Courier';
   return word.face;
 }
 export function familyOf(key) {

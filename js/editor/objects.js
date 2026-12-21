@@ -95,6 +95,18 @@ function segments(o) {
 }
 
 export function hit(o, p, tolerance) {
+  if (o.hidden) return false;
+  if (o.spin) {
+    const angle = (-o.spin * Math.PI) / 180,
+      x = o.x + o.w / 2,
+      y = o.y + o.h / 2,
+      u = p.x - x,
+      v = p.y - y;
+    p = {
+      x: x + u * Math.cos(angle) - v * Math.sin(angle),
+      y: y + u * Math.sin(angle) + v * Math.cos(angle),
+    };
+  }
   if (!inside(o, p, tolerance)) return false;
   if (!isLine(o)) return true;
   const [[a, b]] = segments(o);
@@ -118,7 +130,13 @@ function paintLabel(ctx, o) {
 const shift = (o, delta) => delta * (o.align === 'center' ? 0.5 : o.align === 'right' ? 1 : 0);
 export function paint(ctx, o) {
   const { kind, x, y, w, h, color, weight } = o;
+  if (o.hidden) return;
   ctx.save();
+  if (o.spin) {
+    ctx.translate(x + w / 2, y + h / 2);
+    ctx.rotate((o.spin * Math.PI) / 180);
+    ctx.translate(-x - w / 2, -y - h / 2);
+  }
   ctx.lineWidth = weight;
   ctx.strokeStyle = ctx.fillStyle = color;
   if (kind === 'image') ctx.drawImage(o.asset.canvas, x, y, w, h);
@@ -367,7 +385,22 @@ export async function exportPdf(file, pages, request, signal) {
     signal.throwIfAborted();
     const page = doc.getPage(index);
     page.pushOperators(pushGraphicsState(), concatTransformationMatrix(...geo.matrix));
-    for (const o of objects) await drawObject(doc, page, geo, o, fonts);
+    for (const o of objects) {
+      if (o.hidden) continue;
+      if (o.spin) {
+        const a = (-o.spin * Math.PI) / 180,
+          c = Math.cos(a),
+          s = Math.sin(a),
+          x = o.x + o.w / 2,
+          y = geo.h - o.y - o.h / 2;
+        page.pushOperators(
+          pushGraphicsState(),
+          concatTransformationMatrix(c, s, -s, c, x - c * x + s * y, y - s * x - c * y)
+        );
+      }
+      await drawObject(doc, page, geo, o, fonts);
+      if (o.spin) page.pushOperators(popGraphicsState());
+    }
     page.pushOperators(popGraphicsState());
     await tick();
   }

@@ -28,7 +28,13 @@ export function linesOf(items) {
       last = t;
     }
     cells = cells.flatMap((s) => s.trim().split(/\s{3,}|\t/));
-    return { cells, text: cells.join('    '), size: row.items.reduce((n, t) => Math.max(n, t.h), 0) };
+    return {
+      left: row.items[0].x,
+      y: row.y,
+      cells,
+      text: cells.join('    '),
+      size: row.items.reduce((n, t) => Math.max(n, t.h), 0),
+    };
   });
 }
 export async function extract(job, file = job.file, allowEmpty = false) {

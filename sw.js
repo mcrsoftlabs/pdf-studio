@@ -11,6 +11,8 @@ const CORE = [
   'manifest.webmanifest',
   'js/theme.js',
   'js/app.js',
+  'js/dashboard.js',
+  'js/storage.js',
   'js/icons.js',
   'js/core.js',
   'js/fields.js',
@@ -22,6 +24,14 @@ const CORE = [
   'offline-assets.js',
 ];
 const OPTIONAL = [
+  'js/recognition.js',
+  'js/tools/batch.js',
+  'js/tools/metadata.js',
+  'js/tools/signature-check.js',
+  'js/tools/extract-images.js',
+  'js/tools/flatten.js',
+  'lib/cms/verify.js',
+  'lib/cms/LICENSES.txt',
   'js/office/codes.js',
   'js/office/library.js',
   'js/office/dispatch.js',
@@ -35,7 +45,7 @@ const OPTIONAL = [
   'js/compression.js',
   'js/scanner.js',
   'js/print-layout.js',
-  'js/storage.js',
+
   'js/seals.js',
   'js/tools/cleanup.js',
   'js/tools/resize-a4.js',
@@ -98,8 +108,8 @@ function editorRequest(key) {
 }
 async function checkEditor(path, response) {
   const marker = {
-    'js/editor/toolbar.js': 'Edit image',
-    'js/tools/edit.js': 'workspaceTabs',
+    'js/editor/toolbar.js': 'Grid & rulers',
+    'js/tools/edit.js': 'Apply layers',
     'js/editor/advanced.js': 'detectedFace',
     'js/editor/objects.js': 'encodeLines',
     'js/editor/fonts.js': 'restoreFonts',
@@ -211,7 +221,7 @@ async function route(req, path, nav) {
     const quick =
       !nav &&
       !req.headers.has('Authorization') &&
-      (PREVIEWS.includes(path) || (known.has(path) && path.startsWith('js/tools/')));
+      (PREVIEWS.includes(path) || (known.has(path) && path.startsWith('js/')));
     const local = quick ? await match(cache, key) : null;
     let response;
     try {

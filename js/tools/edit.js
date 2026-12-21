@@ -44,6 +44,8 @@ async function mountToolbar(root, file, signal) {
       '#ed-image canvas',
       '#ed-guides',
       '#ed-italic',
+      '[data-act=layers]',
+      '[data-act=paragraph]',
       '#ed-fit',
       '[data-act="find"]',
       '[data-act="insert"]',
@@ -187,6 +189,8 @@ async function mountOne({ root, file, signal, go, session }) {
     const available = !!geo && !busy;
     for (const b of $$('button', root)) b.disabled = !available;
 
+    act('layers').disabled = !available || !page()?.objects.length;
+    act('paragraph').hidden = !n;
     act('undo').disabled = !available || !undo.length;
     act('redo').disabled = !available || !redo.length;
     act('delete').disabled = !available || (!obj && !n && !originalImage);
@@ -276,6 +280,7 @@ async function mountOne({ root, file, signal, go, session }) {
     const c = layer.getContext('2d');
     c.setTransform(layer.width / geo.w, 0, 0, layer.height / geo.h, 0, 0);
     c.clearRect(0, 0, geo.w, geo.h);
+    if (grid) guides(c);
     const move = drag?.action === 'move' || drag?.action === 'resize';
     page().objects.forEach((o, i) => paint(c, move && i === selected ? drag.preview : o));
     if (drag?.action === 'create' && drag.preview) paint(c, drag.preview);
@@ -293,6 +298,7 @@ async function mountOne({ root, file, signal, go, session }) {
       const min = mobile ? 36 : 28;
       const gapX = Math.max(isLine(o) ? 4 : 0, (min - o.w * scale) / 2);
       const gapY = Math.max(isLine(o) ? 4 : 0, (min - o.h * scale) / 2);
+      frame.style.transform = 'rotate(' + (o.spin || 0) + 'deg)';
       frame.style.left = o.x * scale - gapX + 'px';
       frame.style.top = o.y * scale - gapY + 'px';
       frame.style.width = o.w * scale + 2 * gapX + 'px';
@@ -661,7 +667,14 @@ async function mountOne({ root, file, signal, go, session }) {
     const o = selectedWords.length
       ? replaceLabel(selectedWords, text, geo, options, el('#ed-fit').checked)
       : label(
-          { ...options, ...dialogTarget, angle: picked()?.angle || 0, kind: 'text', text },
+          {
+            ...options,
+            ...dialogTarget,
+            spin: picked()?.spin || 0,
+            angle: picked()?.angle || 0,
+            kind: 'text',
+            text,
+          },
           geo
         );
     dialog.close();
@@ -676,6 +689,174 @@ async function mountOne({ root, file, signal, go, session }) {
       );
     } else updateObject(o);
   };
+  let grid = false;
+  act('grid').onclick = () => {
+    grid = !grid;
+    act('grid').setAttribute('aria-pressed', String(grid));
+    refresh();
+  };
+  function guides(c) {
+    c.save();
+    c.beginPath();
+    c.lineWidth = 0.45;
+    c.strokeStyle = '#2179bc69';
+    c.fillStyle = '#1264ab';
+    c.font = '9px sans-serif';
+    for (let x = 0; x < geo.w; x += 36) {
+      c.moveTo(x, 0);
+      c.lineTo(x, geo.h);
+      if (x % 72 === 0) c.fillText(x + ' pt', x + 2, 10);
+    }
+    for (let y = 36; y < geo.h; y += 36) {
+      c.moveTo(0, y);
+      c.lineTo(geo.w, y);
+      if (y % 72 === 0) c.fillText(y, 2, y - 2);
+    }
+    c.stroke();
+    c.restore();
+  }
+  act('paragraph').onclick = () => {
+    if (!selectedWords.length) return;
+    textDialog();
+    el('#ed-wrap').checked = true;
+    el('#ed-join').checked = true;
+    el('#ed-fit').checked = false;
+    el('#ed-title').textContent = 'Reflow selected paragraph';
+    el('#ed-wrapwidth').value = Math.ceil(
+      Math.max(...selectedWords.map((w) => w.x + w.w)) -
+        Math.min(...selectedWords.map((w) => w.x)) +
+        2
+    );
+  };
+  function panel(html) {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'pro-layers';
+    dlg.innerHTML = html;
+    root.append(dlg);
+    dlg.onclose = () => dlg.remove();
+    dlg.showModal();
+    return dlg;
+  }
+  act('layers').onclick = () => {
+    const objects = page().objects.map((o) => ({ ...o }));
+    const chosen = new Set(selected >= 0 ? [objects[selected]] : []);
+    const dlg =
+      panel(`<h2>Layers · Page ${index + 1}</h2><p>Added objects, front first. Select several to move together. Hiding excludes the object from export. Original deletions still apply.</p>
+ <section></section>
+ <div class="row"><button data-do="all">Select all</button><button data-do="visibility">Hide / show</button><button data-do="front">To front</button><button data-do="back">To back</button></div>
+ <div class="row"><label>Move X (pt) <input type="number" value="0"></label><label>Y (pt) <input type="number" value="0"></label><label>Rotate by (°) <input type="number" step="any" value="0"></label></div>
+ <div class="row"><button data-do="cancel">Cancel</button><button data-do="commit" class="primary">Apply layers</button></div>`);
+    const list = dlg.querySelector('section');
+    function draw() {
+      list.replaceChildren();
+      for (const o of [...objects].reverse()) {
+        const row = document.createElement('label'),
+          check = document.createElement('input');
+        check.type = 'checkbox';
+        check.checked = chosen.has(o);
+        check.onchange = () => (check.checked ? chosen.add(o) : chosen.delete(o));
+        row.append(
+          check,
+          (o.hidden ? 'Hidden · ' : '') +
+            (names[o.kind] || o.kind) +
+            ' · ' +
+            (o.text?.slice(0, 28) || '#' + (objects.indexOf(o) + 1)) +
+            ' · ' +
+            (o.spin || 0) +
+            '°'
+        );
+        list.append(row);
+      }
+    }
+    draw();
+    dlg.onclick = (e) => {
+      const action = e.target.dataset.do;
+      if (!action) return;
+      if (action === 'cancel') return dlg.close();
+      if (action === 'all') {
+        chosen.clear();
+        objects.forEach((o) => chosen.add(o));
+      }
+      if (action === 'visibility') for (const o of chosen) o.hidden = !o.hidden;
+      if (action === 'front' || action === 'back') {
+        const group = objects.filter((o) => chosen.has(o)),
+          others = objects.filter((o) => !chosen.has(o));
+        objects.splice(
+          0,
+          objects.length,
+          ...(action === 'front' ? [...others, ...group] : [...group, ...others])
+        );
+      }
+      if (action === 'commit') {
+        let [dx, dy, angle] = [...dlg.querySelectorAll('input[type=number]')].map(
+          (el) => Number(el.value) || 0
+        );
+        if (chosen.size) {
+          dx = clamp(
+            dx,
+            Math.min(0, Math.max(...Array.from(chosen, (o) => -o.x))),
+            Math.max(0, Math.min(...Array.from(chosen, (o) => geo.w - o.x - o.w)))
+          );
+          dy = clamp(
+            dy,
+            Math.min(0, Math.max(...Array.from(chosen, (o) => -o.y))),
+            Math.max(0, Math.min(...Array.from(chosen, (o) => geo.h - o.y - o.h)))
+          );
+          for (const o of chosen) {
+            o.x += dx;
+            o.y += dy;
+            o.spin = ((o.spin || 0) + angle) % 360;
+          }
+        }
+        dlg.close();
+        apply(
+          { ...page(), objects },
+          objects.findIndex((o) => chosen.has(o) && !o.hidden)
+        );
+        return;
+      }
+      draw();
+    };
+  };
+  paper.oncontextmenu = (e) => {
+    if (busy || drag || !geo || mode === 'pan') return;
+    e.preventDefault();
+    if (mode === 'select') {
+      clearSelection();
+      selected = objectAt(coords(e));
+      sync();
+      refresh();
+    }
+    const dlg = panel('<h3>Page actions</h3><div class="row"></div>');
+    const row = dlg.querySelector('div');
+    for (const key of [
+      'change',
+      'paragraph',
+      'adjust',
+      'copy',
+      'paste',
+      'front',
+      'back',
+      'layers',
+      'delete',
+      'undo',
+    ]) {
+      const target = act(key);
+      if (target.hidden || target.disabled) continue;
+      const b = document.createElement('button');
+      b.textContent = target.textContent.trim();
+      b.onclick = () => {
+        dlg.close();
+        target.click();
+      };
+      row.append(b);
+    }
+    const close = document.createElement('button');
+    close.textContent = 'Close';
+    close.onclick = () => dlg.close();
+    row.append(close);
+  };
+
   act('change').onclick = () => textDialog();
   act('cancel').onclick = () => dialog.close();
 

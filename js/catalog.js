@@ -21,7 +21,13 @@ const groups = {
       'crop',
       'blue',
     ],
-    ['compress', 'Compress PDF', 'Reduce one PDF or a batch to a target size.', 'minimize-2', 'red'],
+    [
+      'compress',
+      'Compress PDF',
+      'Reduce one PDF or a batch to a target size.',
+      'minimize-2',
+      'red',
+    ],
     ['pdf-a', 'PDF to PDF/A', 'Prepare a copy for long-term storage.', 'file-check-2', 'indigo'],
     ['repair', 'Repair PDF', 'Recover a damaged PDF file.', 'wrench', 'orange'],
     ['page-numbers', 'Page numbers', 'Add numbering to your pages.', 'hash', 'blue'],
@@ -91,11 +97,46 @@ const groups = {
     ['forms', 'PDF Forms', 'Fill, create, or flatten form fields.', 'list-checks', 'indigo'],
   ],
   Security: [
+    [
+      'metadata',
+      'PDF Metadata',
+      'Review properties and permissions or update document information.',
+      'file-text',
+      'blue',
+    ],
+    [
+      'signature-check',
+      'Check PDF Signatures',
+      'Check detached PDF signatures locally.',
+      'shield-check',
+      'green',
+    ],
+    [
+      'flatten',
+      'Flatten PDF',
+      'Flatten fields or rebuild visible pages to remove hidden information.',
+      'layers',
+      'purple',
+    ],
     ['unlock', 'Unlock PDF', 'Remove encryption with a password.', 'lock-keyhole-open', 'orange'],
     ['protect', 'Protect PDF', 'Encrypt a PDF with AES-256.', 'lock-keyhole', 'teal'],
     ['redact', 'Redact PDF', 'Permanently remove selected content.', 'rectangle-horizontal', 'red'],
   ],
   Office: [
+    [
+      'extract-images',
+      'Extract Images',
+      'Export separate page images as PNG files.',
+      'image',
+      'purple',
+    ],
+    [
+      'batch',
+      'Batch Conversion',
+      'Convert multiple PDFs to Word, Excel, images or text.',
+      'layers',
+      'green',
+    ],
     [
       'office',
       'Office Tools',
@@ -137,7 +178,7 @@ export const tools = Object.entries(groups).flatMap(([category, list]) =>
     tone,
     category,
     accept: types[id] || '.pdf',
-    multi: ['compress', 'merge', 'organize', 'compare', 'jpg-to-pdf', 'scan'].includes(id),
+    multi: ['batch', 'compress', 'merge', 'organize', 'compare', 'jpg-to-pdf', 'scan'].includes(id),
   }))
 );
 export const byId = (id) => tools.find((tool) => tool.id === id);

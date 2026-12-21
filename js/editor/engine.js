@@ -461,13 +461,17 @@ self.onmessage = async ({ data }) => {
     const result =
       type === 'open'
         ? await open(data.file, data.limits)
-        : type === 'extractImage'
-          ? extractImage(data)
-          : type === 'render'
-            ? render(data)
-            : type === 'inspect'
-              ? inspect(data)
-              : save(data.changes);
+        : type === 'pictures'
+          ? documentJob((doc) =>
+              pageJob(doc, data.index, (page) => ({ images: pictures(page, geometry(page)) }))
+            )
+          : type === 'extractImage'
+            ? extractImage(data)
+            : type === 'render'
+              ? render(data)
+              : type === 'inspect'
+                ? inspect(data)
+                : save(data.changes);
     const transfer = result.file || result.pixels;
     self.postMessage({ id, result }, transfer ? [transfer] : []);
   } catch (err) {

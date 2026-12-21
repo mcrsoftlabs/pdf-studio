@@ -1,3 +1,4 @@
+import { remember, ml, title, category } from './dashboard.js';
 import { $, $$, esc, errorText } from './core.js';
 import { icon } from './icons.js';
 import { tools, categories, byId, loadTool } from './catalog.js';
@@ -27,9 +28,11 @@ function chooser(id) {
   return `<select aria-label="Switch tool" id="tool-select"><option value="studio">PDF Reader</option>${categories
     .map(
       (c) =>
-        `<optgroup label="${c}">${tools
+        `<optgroup label="${category(c)}">${tools
           .filter((t) => t.category === c)
-          .map((t) => `<option value="${t.id}" ${id === t.id ? 'selected' : ''}>${t.name}</option>`)
+          .map(
+            (t) => `<option value="${t.id}" ${id === t.id ? 'selected' : ''}>${title(t)}</option>`
+          )
           .join('')}</optgroup>`
     )
     .join('')}</select>`;
@@ -49,7 +52,7 @@ function shortCuts() {
   ]
     .map((id) => {
       const t = byId(id);
-      return `<a class="shortcut" href="#tool/${id}">${toolIcon(t, 19)}${t.name}${icon('chevron-right', 15)}</a>`;
+      return `<a class="shortcut" href="#tool/${id}">${toolIcon(t, 19)}${title(t)}${icon('chevron-right', 15)}</a>`;
     })
     .join('')}</div><a href="#tools" class="more-link">All tools ${icon('arrow-right', 16)}</a>`;
 }
@@ -80,10 +83,11 @@ export async function workspace({ main, id, signal, go, reload }) {
   state.files = state.files
     .filter((f) => compatible(f, t.accept))
     .slice(0, t.multi ? undefined : 1);
-  const head = `<a class="back" href="#tools">${icon('arrow-left', 16)} All tools</a>
-    <div class="title-row"><div class="page-title">${toolIcon(t, 25)}<h1>${t.name}</h1></div>${chooser(t.id)}</div>`;
+  const head = `<a class="back" href="#tools">${icon('arrow-left', 16)} ${ml ? 'എല്ലാ ടൂളുകളും' : 'All tools'}</a>
+    <div class="title-row"><div class="page-title">${toolIcon(t, 25)}<h1>${title(t)}</h1></div>${chooser(t.id)}</div>`;
   const files = state.files,
     file = files[0];
+  remember(file);
   const add = (batch) => {
     if (signal.aborted || state.busy) return;
     if (t.id === 'compare' && batch.length + files.length > 2) {
@@ -100,7 +104,16 @@ export async function workspace({ main, id, signal, go, reload }) {
       ? `<div class="panel" role="status"><strong>${esc(file.name)}</strong><p>Opening ${files.length > 1 ? files.length + ' files' : 'file'} on this device…</p></div>`
       : `<p class="lead">${esc(t.description)}</p><div id="dropzone" class="dropzone"></div>`);
   $('#tool-select').onchange = (e) => go(e.target.value);
-  if (!file) dropzone(t, add);
+  if (!file) {
+    dropzone(t, add);
+    if (ml) {
+      $('#dropzone h2').textContent = 'ഫയൽ ഇവിടെ ഇടുക';
+      $('#select-file').lastChild.textContent = t.multi
+        ? 'ഫയലുകൾ തിരഞ്ഞെടുക്കുക'
+        : 'ഫയൽ തിരഞ്ഞെടുക്കുക';
+      $('#dropzone small').lastChild.textContent = 'ഫയലുകൾ ഈ ഉപകരണത്തിൽ തന്നെ തുടരും';
+    }
+  }
 
   const pending = viewer ? {} : loadTool(t.id);
   // Overlap imports with file selection, reusing the browser's module registry.
@@ -144,9 +157,9 @@ export async function workspace({ main, id, signal, go, reload }) {
     `<div id="operations" class="workspace ${preview ? '' : 'no-stage'}">
     <section class="panel file-panel"><div id="files"></div>
     ${preview ? '<div id="stage"></div>' : t.accept.startsWith('.jpg') ? '<img class="photo" alt="First image preview">' : '<div class="large-mark">' + toolIcon(t, 50) + '</div>'}</section>
-    <section class="panel options">${`<h3>Tool settings</h3><p class="note">${esc(note)}</p>
+    <section class="panel options">${`<h3>${ml ? 'ടൂൾ ക്രമീകരണം' : 'Tool settings'}</h3><p class="note">${esc(note)}</p>
       <div id="form">${controls(module.fields)}<div id="extra"></div></div>
-      ${button('run', 'play', t.name, 'primary full')}`}
+      ${button('run', 'play', title(t), 'primary full')}`}
     </section></div><div id="result"></div>`;
   $('#tool-select').onchange = (e) => go(e.target.value);
   listFiles($('#files'), t, reload, add);
@@ -206,7 +219,7 @@ export async function workspace({ main, id, signal, go, reload }) {
     );
   };
   if (module.setup) {
-    run.disabled = id === 'forms';
+    run.disabled = id === 'forms' || id === 'metadata';
     try {
       await module.setup({ file, files, form, extra, stage, signal });
       run.disabled = false;

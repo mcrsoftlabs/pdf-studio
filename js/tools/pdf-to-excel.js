@@ -1,4 +1,4 @@
-import { extract } from '../text.js';
+import { converted, sourceField } from '../recognition.js';
 import { lib, result } from '../core.js';
 import { choose, pages } from '../fields.js';
 export const fields = [
@@ -7,6 +7,7 @@ export const fields = [
     spaces: 'Spaces',
     line: 'One cell per line',
   }),
+  sourceField,
   pages,
 ];
 export const note =
@@ -14,7 +15,7 @@ export const note =
 export async function run(job) {
   const x = await lib('xlsx.full.min.js', 'XLSX');
   const book = x.utils.book_new();
-  const data = await extract(job);
+  const data = await converted(job);
   for (const [i, p] of data.entries()) {
     const rows = p.rows.map((r) =>
       job.options.cells === 'line'
