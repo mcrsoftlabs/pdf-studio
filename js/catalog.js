@@ -28,6 +28,7 @@ const groups = {
       'minimize-2',
       'red',
     ],
+    ['resize-image','Resize & Compress Image','Set image width, height and a target size in KB or MB.','image','teal'],
     ['pdf-a', 'PDF to PDF/A', 'Prepare a copy for long-term storage.', 'file-check-2', 'indigo'],
     ['repair', 'Repair PDF', 'Recover a damaged PDF file.', 'wrench', 'orange'],
     ['page-numbers', 'Page numbers', 'Add numbering to your pages.', 'hash', 'blue'],
@@ -162,6 +163,7 @@ const groups = {
 };
 export const categories = Object.keys(groups);
 const types = {
+  'resize-image': '.jpg,.jpeg,.png,.webp',
   'word-to-pdf': '.docx',
   'powerpoint-to-pdf': '.pptx',
   'excel-to-pdf': '.xlsx,.xls,.csv',
@@ -193,6 +195,7 @@ const first = [
   'pdf-to-excel',
   'pdf-to-jpg',
   'jpg-to-pdf',
+  'resize-image',
 ];
 export const allTools = [...first.map(byId), ...tools.filter((tool) => !first.includes(tool.id))];
 export const workflowIds = [

@@ -15,6 +15,7 @@ const defaults = {
 const names = {
   studio: 'PDF വായിക്കുക',
   compress: 'PDF വലുപ്പം കുറയ്ക്കുക',
+  'resize-image': 'ചിത്രത്തിന്റെ വലുപ്പം മാറ്റുക',
   organize: 'പേജുകൾ ക്രമീകരിക്കുക',
   merge: 'PDF ചേർക്കുക',
   split: 'PDF വിഭജിക്കുക',

@@ -24,6 +24,7 @@ const CORE = [
   'offline-assets.js',
 ];
 const OPTIONAL = [
+  'js/tools/resize-image.js',
   'js/recognition.js',
   'js/tools/batch.js',
   'js/tools/metadata.js',

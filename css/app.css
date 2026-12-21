@@ -2358,3 +2358,74 @@ html[lang='ml'] nav a {
     padding: 8px;
   }
 }
+
+/* Resize & Compress Image */
+.ir-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.ir .field {
+  min-width: 0;
+}
+.ir .field input:not([type='checkbox']),
+.ir select {
+  width: 100%;
+  min-width: 0;
+}
+.ir .field.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ir-stage {
+  display: grid;
+  place-items: center;
+  min-height: 105px;
+  padding: 12px;
+  background: var(--soft);
+  border-radius: 12px;
+}
+.ir-stage canvas {
+  max-width: 100%;
+  max-height: 460px;
+  object-fit: contain;
+  background: repeating-conic-gradient(#ddd 0 25%, white 0 50%) 0/16px 16px;
+  box-shadow: 0 3px 12px #10132622;
+}
+.ir-info {
+  margin: 12px 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.ir-presets {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ir-presets button {
+  padding: 8px;
+  font-size: 13px;
+  min-height: 40px;
+}
+.ir #ir-error:not(:empty) {
+  padding: 10px;
+  background: var(--soft);
+  margin-block: 10px;
+}
+.ir #ir-reset {
+  margin-top: 8px;
+}
+.ir + #result .photo {
+  margin-top: 16px;
+}
+@media (max-width: 560px) {
+  .ir-stage canvas {
+    max-height: 290px;
+  }
+  .ir .file {
+    flex-wrap: wrap;
+  }
+  .ir .file .filename {
+    min-width: 0;
+  }
+}
